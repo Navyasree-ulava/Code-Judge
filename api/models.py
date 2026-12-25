@@ -8,6 +8,17 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from api.database import Base
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class Problem(Base):
     __tablename__ = "problems"
 
@@ -38,14 +49,13 @@ class TestCase(Base):
 
 
 class Submission(Base):
-    """The owner (user_id) is added in Milestone 4, together with accounts."""
-
     __tablename__ = "submissions"
     __table_args__ = (
         CheckConstraint("status IN ('queued', 'running', 'done')", name="valid_status"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     problem_id: Mapped[int] = mapped_column(ForeignKey("problems.id"), index=True)
     language: Mapped[str] = mapped_column(String(20))
     source_code: Mapped[str] = mapped_column(Text)
@@ -63,3 +73,7 @@ class Submission(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     problem: Mapped[Problem] = relationship()
+
+    @property
+    def problem_slug(self) -> str:
+        return self.problem.slug

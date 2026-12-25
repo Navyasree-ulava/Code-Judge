@@ -1,27 +1,39 @@
 """The web API. Start it with: uvicorn api.main:app"""
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis import Redis, RedisError
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, joinedload
 
 from api.database import get_session
-from api.models import Problem, Submission
+from api.models import Problem, Submission, User
 from api.queue import connect, enqueue
 from api.schemas import (
+    Credentials,
     ProblemDetail,
     ProblemSummary,
     SampleTest,
     SubmissionCreate,
     SubmissionCreated,
     SubmissionResult,
+    SubmissionSummary,
+    Token,
+    UserInfo,
 )
+from api.security import create_token, hash_password, password_matches, read_token
+
+SUBMISSIONS_PER_MINUTE = 10
+AUTH_ATTEMPTS_PER_MINUTE = 20
+HISTORY_PAGE_SIZE = 50
 
 app = FastAPI(title="Code Judge")
+bearer = HTTPBearer(auto_error=False)  # reads "Authorization: Bearer <token>"
 logger = logging.getLogger(__name__)
 queue = connect(timeout=1)  # short, so a broken queue cannot slow the API much
 
@@ -32,6 +44,81 @@ def get_queue() -> Redis:
 
 DatabaseSession = Annotated[Session, Depends(get_session)]
 Queue = Annotated[Redis, Depends(get_queue)]
+
+
+def get_current_user(
+    session: DatabaseSession,
+    header: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> User:
+    """Authentication: work out who is calling from their token."""
+    user_id = read_token(header.credentials) if header else None
+    user = session.get(User, user_id) if user_id is not None else None
+    if user is None:
+        raise HTTPException(401, "Please log in", {"WWW-Authenticate": "Bearer"})
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def too_many_requests() -> HTTPException:
+    return HTTPException(429, "Too many requests, wait a minute", {"Retry-After": "60"})
+
+
+def limit_auth_attempts(request: Request, redis: Queue) -> None:
+    """Slow down password guessing by counting each address's attempts in Redis."""
+    key = f"auth-attempts:{request.client.host}"
+    try:
+        with redis.pipeline() as pipe:
+            pipe.incr(key)
+            pipe.expire(key, 60, nx=True)  # the count disappears after a minute
+            attempts, _ = pipe.execute()
+    except RedisError:
+        logger.warning("redis is down, login attempts are not being limited")
+        return
+    if attempts > AUTH_ATTEMPTS_PER_MINUTE:
+        raise too_many_requests()
+
+
+def limit_submissions(session: Session, user: User) -> None:
+    """Counted in PostgreSQL, so the limit holds even while Redis is down."""
+    # Lock the user's row, so requests sent together are counted one by one.
+    session.get(User, user.id, with_for_update=True, populate_existing=True)
+    recent = session.scalar(
+        select(func.count())
+        .select_from(Submission)
+        .where(
+            Submission.user_id == user.id,
+            Submission.created_at > datetime.now(timezone.utc) - timedelta(minutes=1),
+        )
+    )
+    if recent >= SUBMISSIONS_PER_MINUTE:
+        raise too_many_requests()
+
+
+@app.post(
+    "/auth/register",
+    status_code=201,
+    response_model=UserInfo,
+    dependencies=[Depends(limit_auth_attempts)],
+)
+def register(body: Credentials, session: DatabaseSession):
+    user = User(email=body.email, password_hash=hash_password(body.password))
+    session.add(user)
+    try:
+        session.commit()
+    except IntegrityError:  # the database refuses a second user with this email
+        raise HTTPException(409, "This email is already registered") from None
+    return user
+
+
+@app.post("/auth/login", dependencies=[Depends(limit_auth_attempts)])
+def login(body: Credentials, session: DatabaseSession) -> Token:
+    user = session.scalar(select(User).where(User.email == body.email))
+    if not password_matches(user.password_hash if user else None, body.password):
+        # The same answer for both cases, so it does not reveal who has an account.
+        raise HTTPException(401, "Wrong email or password")
+    return Token(access_token=create_token(user.id))
 
 
 def find_problem(session: Session, slug: str) -> Problem:
@@ -63,9 +150,14 @@ def get_problem(slug: str, session: DatabaseSession) -> ProblemDetail:
 
 
 @app.post("/submissions", status_code=201, response_model=SubmissionCreated)
-def create_submission(body: SubmissionCreate, session: DatabaseSession, queue: Queue):
+def create_submission(
+    body: SubmissionCreate, session: DatabaseSession, queue: Queue, user: CurrentUser
+):
+    problem = find_problem(session, body.problem_slug)
+    limit_submissions(session, user)
     submission = Submission(
-        problem=find_problem(session, body.problem_slug),
+        user_id=user.id,
+        problem=problem,
         language=body.language,
         source_code=body.source_code,
     )
@@ -81,9 +173,25 @@ def create_submission(body: SubmissionCreate, session: DatabaseSession, queue: Q
     return submission
 
 
+@app.get("/submissions", response_model=list[SubmissionSummary])
+def list_submissions(session: DatabaseSession, user: CurrentUser, before: int | None = None):
+    """My newest submissions. For the next page, pass the last ID as `before`."""
+    query = (
+        select(Submission)
+        .where(Submission.user_id == user.id)
+        .options(joinedload(Submission.problem))
+        .order_by(Submission.id.desc())
+        .limit(HISTORY_PAGE_SIZE)
+    )
+    if before is not None:
+        query = query.where(Submission.id < before)
+    return session.scalars(query).all()
+
+
 @app.get("/submissions/{submission_id}", response_model=SubmissionResult)
-def get_submission(submission_id: int, session: DatabaseSession):
+def get_submission(submission_id: int, session: DatabaseSession, user: CurrentUser):
     submission = session.get(Submission, submission_id)
-    if submission is None:
+    # Authorization: someone else's submission looks exactly like a missing one.
+    if submission is None or submission.user_id != user.id:
         raise HTTPException(404, "Submission not found")
     return submission

@@ -4,16 +4,40 @@ Only fields listed here ever leave the server, so hidden tests cannot leak
 just because a table has a column for them.
 """
 
+import re
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 MAX_SOURCE_BYTES = 64 * 1024
 
 
 class FromTable(BaseModel):
     model_config = ConfigDict(from_attributes=True)  # can be built from a table row
+
+
+class Credentials(BaseModel):
+    email: str = Field(max_length=254)
+    password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def clean_email(cls, email: str) -> str:
+        email = email.strip().lower()  # so A@x.com and a@x.com are one account
+        if not re.fullmatch(r"[^@\s\x00-\x1f]+@[^@\s\x00-\x1f]+\.[^@\s\x00-\x1f]+", email):
+            raise ValueError("not a valid email address")
+        return email
+
+
+class UserInfo(FromTable):
+    id: int
+    email: str
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
 
 
 class ProblemSummary(FromTable):
@@ -53,13 +77,17 @@ class SubmissionCreated(FromTable):
     id: int
 
 
-class SubmissionResult(FromTable):
+class SubmissionSummary(FromTable):
     id: int
+    problem_slug: str
     language: str
-    source_code: str
     status: str
     verdict: str | None
-    failed_test: int | None
     runtime_ms: int | None
     created_at: datetime
+
+
+class SubmissionResult(SubmissionSummary):
+    source_code: str
+    failed_test: int | None
     finished_at: datetime | None

@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import select
 
 from api import queue
-from api.models import Problem, Submission
+from api.models import Problem, Submission, User
 from judge import sandbox
 from judge.verdict import Judgement, Verdict
 from worker import main as worker
@@ -35,7 +35,10 @@ def use_test_database(sessions, redis, monkeypatch):
 def add_submission(sessions, code="print(5)", **fields):
     with sessions() as session:
         problem = session.scalar(select(Problem))
-        submission = Submission(problem=problem, language="python", source_code=code, **fields)
+        owner = session.scalar(select(User))
+        submission = Submission(
+            user_id=owner.id, problem=problem, language="python", source_code=code, **fields
+        )
         session.add(submission)
         session.commit()
         return submission.id

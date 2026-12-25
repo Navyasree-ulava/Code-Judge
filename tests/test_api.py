@@ -2,23 +2,34 @@
 
 import subprocess
 import sys
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from api import queue
+from api import main, queue, security
 from api.database import get_session
 from api.main import app, get_queue
-from api.models import Problem, Submission, TestCase
+from api.models import Problem, Submission, TestCase, User
 from api.schemas import MAX_SOURCE_BYTES
+from api.security import create_token, password_matches
 from api.seed import PROBLEMS, seed_problem
 
 CORRECT = "a, b = map(int, input().split())\nprint(a + b)"
 
 
+PASSWORD = "correct horse"
+
+
 @pytest.fixture
-def client(sessions, redis):
+def visitor(sessions, redis, monkeypatch):
+    """A client that is not logged in."""
+    monkeypatch.setattr(main, "AUTH_ATTEMPTS_PER_MINUTE", 10_000)
+
     def test_session():
         with sessions() as session:
             yield session
@@ -27,6 +38,19 @@ def client(sessions, redis):
     app.dependency_overrides[get_queue] = lambda: redis
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+
+def log_in_new_user(visitor):
+    """Register, log in and return a client that sends the token."""
+    credentials = {"email": f"{uuid.uuid4().hex}@example.com", "password": PASSWORD}
+    assert visitor.post("/auth/register", json=credentials).status_code == 201
+    token = visitor.post("/auth/login", json=credentials).json()["access_token"]
+    return TestClient(app, headers={"Authorization": f"Bearer {token}"})
+
+
+@pytest.fixture
+def client(visitor):
+    return log_in_new_user(visitor)
 
 
 def submit(client, **changes):
@@ -110,3 +134,104 @@ def test_seeding_twice_does_not_duplicate(sessions):
         session.commit()
         assert session.scalar(select(func.count()).select_from(Problem)) == 1
         assert session.scalar(select(func.count()).select_from(TestCase)) == 3
+
+
+def test_password_is_stored_only_as_an_argon2_hash(visitor, sessions):
+    body = {"email": "hash@example.com", "password": PASSWORD}
+    response = visitor.post("/auth/register", json=body)
+    assert set(response.json()) == {"id", "email"}
+    with sessions() as session:
+        stored = session.scalar(select(User).where(User.email == body["email"])).password_hash
+    assert stored.startswith("$argon2id$")
+    assert PASSWORD not in stored
+    assert password_matches(stored, PASSWORD) and not password_matches(stored, "wrong")
+
+
+def test_email_is_unique_whatever_the_capitals(visitor):
+    body = {"email": "Same@Example.com", "password": PASSWORD}
+    assert visitor.post("/auth/register", json=body).status_code == 201
+    body["email"] = "same@example.COM"
+    assert visitor.post("/auth/register", json=body).status_code == 409
+    assert visitor.post("/auth/login", json=body).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "email, password",
+    [("not-an-email", PASSWORD), ("a\0b@example.com", PASSWORD), ("a@example.com", "short")],
+)
+def test_bad_registration_is_rejected(visitor, email, password):
+    response = visitor.post("/auth/register", json={"email": email, "password": password})
+    assert response.status_code == 422
+
+
+def test_failed_logins_look_the_same(visitor):
+    visitor.post("/auth/register", json={"email": "real@example.com", "password": PASSWORD})
+    wrong = visitor.post("/auth/login", json={"email": "real@example.com", "password": "x" * 8})
+    unknown = visitor.post("/auth/login", json={"email": "no@example.com", "password": PASSWORD})
+    assert wrong.status_code == unknown.status_code == 401
+    assert wrong.json() == unknown.json()
+
+
+def test_submissions_need_a_login(visitor):
+    assert submit(visitor).status_code == 401
+    assert visitor.get("/submissions").status_code == 401
+    assert visitor.get("/submissions/1").status_code == 401
+    assert visitor.get("/problems").status_code == 200  # reading problems is public
+
+
+def test_forged_and_expired_tokens_are_rejected(visitor, sessions, monkeypatch):
+    with sessions() as session:
+        user_id = session.scalar(select(User.id))
+
+    def status(token):
+        return visitor.get(
+            "/submissions", headers={"Authorization": f"Bearer {token}"}
+        ).status_code
+
+    good = create_token(user_id)
+    unsigned = jwt.encode({"sub": str(user_id), "exp": 9999999999}, None, algorithm="none")
+    forged = jwt.encode({"sub": str(user_id), "exp": 9999999999}, "x" * 32, algorithm="HS256")
+    monkeypatch.setattr(security, "TOKEN_LIFETIME", timedelta(seconds=-1))
+    expired = create_token(user_id)
+    assert status(good) == 200
+    assert [status(t) for t in (unsigned, forged, expired, "junk")] == [401] * 4
+
+
+def test_users_cannot_read_each_others_submissions(visitor):
+    alice, bob = log_in_new_user(visitor), log_in_new_user(visitor)
+    submission_id = submit(alice).json()["id"]
+    assert alice.get(f"/submissions/{submission_id}").status_code == 200
+    other = bob.get(f"/submissions/{submission_id}")
+    missing = bob.get("/submissions/999999")
+    assert other.status_code == missing.status_code == 404
+    assert other.json() == missing.json()
+    assert [s["id"] for s in alice.get("/submissions").json()] == [submission_id]
+    assert bob.get("/submissions").json() == []
+
+
+def test_history_is_newest_first_and_in_pages(client, monkeypatch):
+    monkeypatch.setattr(main, "HISTORY_PAGE_SIZE", 2)
+    ids = [submit(client).json()["id"] for _ in range(3)]
+    first = client.get("/submissions").json()
+    assert [s["id"] for s in first] == [ids[2], ids[1]]
+    assert first[0]["problem_slug"] == "sum"
+    second = client.get("/submissions", params={"before": ids[1]}).json()
+    assert [s["id"] for s in second] == [ids[0]]
+
+
+def test_submission_limit_is_per_user_even_when_sent_together(visitor, monkeypatch):
+    monkeypatch.setattr(main, "SUBMISSIONS_PER_MINUTE", 3)
+    busy, other = log_in_new_user(visitor), log_in_new_user(visitor)
+    with ThreadPoolExecutor(8) as pool:
+        codes = list(pool.map(lambda _: submit(busy).status_code, range(8)))
+    assert sorted(codes) == [201] * 3 + [429] * 5
+    assert submit(other).status_code == 201
+
+
+def test_password_guessing_is_limited(visitor, redis, monkeypatch):
+    redis.delete("auth-attempts:testclient")
+    monkeypatch.setattr(main, "AUTH_ATTEMPTS_PER_MINUTE", 3)
+    guess = {"email": "victim@example.com", "password": "wrong guess"}
+    codes = [visitor.post("/auth/login", json=guess).status_code for _ in range(5)]
+    assert codes == [401, 401, 401, 429, 429]
+    redis.delete("auth-attempts:testclient")

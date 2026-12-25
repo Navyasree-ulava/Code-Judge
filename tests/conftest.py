@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 
 from api import queue
 from api.database import engine as main_engine
+from api.models import User
 from api.seed import PROBLEMS, seed_problem
 from judge import sandbox
 
@@ -60,6 +61,7 @@ def sessions():
         make_session = sessionmaker(engine)
         with make_session() as session:
             seed_problem(session, PROBLEMS / "sum")
+            session.add(User(email="owner@example.com", password_hash="unusable"))
             session.commit()
         yield make_session
     finally:

@@ -1,0 +1,61 @@
+"""Database tables, written as Python classes."""
+
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from api.database import Base
+
+
+class Problem(Base):
+    __tablename__ = "problems"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(100), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    statement: Mapped[str] = mapped_column(Text)
+    difficulty: Mapped[str] = mapped_column(String(20))
+    time_limit_ms: Mapped[int]
+    memory_limit_mb: Mapped[int]
+
+    test_cases: Mapped[list["TestCase"]] = relationship(
+        order_by="TestCase.position", cascade="all, delete-orphan"
+    )
+
+
+class TestCase(Base):
+    __test__ = False  # tells pytest this is not a test class
+    __tablename__ = "test_cases"
+    __table_args__ = (UniqueConstraint("problem_id", "position"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    problem_id: Mapped[int] = mapped_column(ForeignKey("problems.id"))
+    position: Mapped[int]
+    input: Mapped[str] = mapped_column(Text)
+    expected_output: Mapped[str] = mapped_column(Text)
+    is_sample: Mapped[bool]
+
+
+class Submission(Base):
+    """The owner (user_id) is added in Milestone 4, together with accounts."""
+
+    __tablename__ = "submissions"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued', 'running', 'done')", name="valid_status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    problem_id: Mapped[int] = mapped_column(ForeignKey("problems.id"), index=True)
+    language: Mapped[str] = mapped_column(String(20))
+    source_code: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    verdict: Mapped[str | None] = mapped_column(String(50))
+    failed_test: Mapped[int | None]
+    runtime_ms: Mapped[int | None]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    problem: Mapped[Problem] = relationship()

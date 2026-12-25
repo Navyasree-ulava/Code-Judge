@@ -1,0 +1,19 @@
+# The database for local development. The password is only for this machine.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: judge
+      POSTGRES_PASSWORD: judge
+      POSTGRES_DB: code_judge
+    ports:
+      - "127.0.0.1:5433:5432" # reachable from this computer only
+    volumes:
+      - db-data:/var/lib/postgresql/data # keeps data when the container is removed
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "judge", "-d", "code_judge"]
+      interval: 2s
+      retries: 15
+
+volumes:
+  db-data:

@@ -50,6 +50,10 @@ class Submission(Base):
     language: Mapped[str] = mapped_column(String(20))
     source_code: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="queued")
+    # When its ID was last put on the queue. Empty means it still has to be.
+    enqueued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # How many times a worker has started judging it.
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
     verdict: Mapped[str | None] = mapped_column(String(50))
     failed_test: Mapped[int | None]
     runtime_ms: Mapped[int | None]

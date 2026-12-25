@@ -1,4 +1,4 @@
-# The database for local development. The password is only for this machine.
+# The database and queue for local development. The password is only for this machine.
 services:
   db:
     image: postgres:17-alpine
@@ -15,5 +15,18 @@ services:
       interval: 2s
       retries: 15
 
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"] # also save the queue to disk
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 15
+
 volumes:
+  redis-data:
   db-data:

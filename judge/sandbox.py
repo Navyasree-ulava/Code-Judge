@@ -18,6 +18,7 @@ MEMORY_LIMIT_MB = 256  # the same
 STARTUP_LIMIT_SECONDS = 30.0  # for Docker to get the container running
 OUTPUT_LIMIT_BYTES = 1024 * 1024  # stdout and stderr together
 DOCKER_COMMAND_SECONDS = 30.0  # for helper commands such as kill and inspect
+STALE_CONTAINER_SECONDS = 300  # far longer than any container should live
 
 
 class SandboxError(Exception):
@@ -57,7 +58,7 @@ def create_command(name: str, solution: Path, memory_mb: int) -> list[str]:
     return [
         "create",
         "--name", name,
-        "--label", LABEL,
+        "--label", f"{LABEL}={int(time.time())}",  # creation time, for later cleanup
         "--interactive",  # connect stdin so the program can read the test input
         "--pull", "never",  # never download an image in the middle of judging
         "--log-driver", "none",  # do not also save the program's output to disk
@@ -124,6 +125,9 @@ def run_in_sandbox(
         state = read_state(name)
         if state["StartedAt"] == NEVER_STARTED:
             raise SandboxError(f"container did not start: {stderr.decode(errors='replace')}")
+        if state["Status"] != "exited":
+            # Our docker command died early, so we do not know how the program did.
+            raise SandboxError(f"container did not finish: {state['Status']}")
         runtime = runtime_seconds(state)
         return RunResult(
             stdout=stdout.decode(errors="replace"),
@@ -209,3 +213,17 @@ def remove_container(name: str) -> None:
     result = docker("rm", "--force", name)
     if result.returncode != 0 and "No such container" not in error_text(result):
         raise SandboxError(f"container was not removed: {error_text(result)}")
+
+
+def remove_stale_containers() -> None:
+    """Remove containers left behind by a worker that was killed mid-run."""
+    result = docker(
+        "ps", "--all", "--filter", f"label={LABEL}",
+        "--format", '{{.Names}} {{.Label "' + LABEL + '"}}',
+    )
+    if result.returncode != 0:
+        raise SandboxError(f"containers could not be listed: {error_text(result)}")
+    for line in result.stdout.decode().splitlines():
+        name, created = line.split()
+        if time.time() - int(created) > STALE_CONTAINER_SECONDS:
+            remove_container(name)

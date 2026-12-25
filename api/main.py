@@ -1,14 +1,17 @@
 """The web API. Start it with: uvicorn api.main:app"""
 
+import logging
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
+from redis import Redis, RedisError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from api.database import get_session
-from api.judging import judge_submission
 from api.models import Problem, Submission
+from api.queue import connect, enqueue
 from api.schemas import (
     ProblemDetail,
     ProblemSummary,
@@ -19,7 +22,16 @@ from api.schemas import (
 )
 
 app = FastAPI(title="Code Judge")
+logger = logging.getLogger(__name__)
+queue = connect(timeout=1)  # short, so a broken queue cannot slow the API much
+
+
+def get_queue() -> Redis:
+    return queue
+
+
 DatabaseSession = Annotated[Session, Depends(get_session)]
+Queue = Annotated[Redis, Depends(get_queue)]
 
 
 def find_problem(session: Session, slug: str) -> Problem:
@@ -51,15 +63,21 @@ def get_problem(slug: str, session: DatabaseSession) -> ProblemDetail:
 
 
 @app.post("/submissions", status_code=201, response_model=SubmissionCreated)
-def create_submission(body: SubmissionCreate, session: DatabaseSession):
+def create_submission(body: SubmissionCreate, session: DatabaseSession, queue: Queue):
     submission = Submission(
         problem=find_problem(session, body.problem_slug),
         language=body.language,
         source_code=body.source_code,
     )
     session.add(submission)
-    session.commit()  # saved before judging, so it is never lost
-    judge_submission(session, submission)  # TEMPORARY: the caller waits for this
+    session.commit()  # saved before queueing, so it is never lost
+    try:
+        enqueue(queue, submission.id)
+        submission.enqueued_at = datetime.now(timezone.utc)
+        session.commit()
+    except RedisError:
+        # Not fatal: a worker finds unqueued submissions and queues them later.
+        logger.warning("queue is down, submission %s will be queued later", submission.id)
     return submission
 
 

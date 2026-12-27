@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import { useNavigate, useParams } from "react-router";
-import { api, ApiError, type Submission } from "../api";
+import { api, ApiError, type Problem, type Submission } from "../api";
 import { useAuth } from "../auth";
 import { Editor } from "../Editor";
+import { Difficulty } from "../ProblemTable";
+import { SubmissionTable } from "../SubmissionTable";
 import { useLoad } from "../useLoad";
 import { VerdictBadge, verdictHelp } from "../verdict";
 
@@ -25,6 +27,7 @@ function ProblemView({ slug }: { slug: string }) {
   const [submissionId, setSubmissionId] = useState<number | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [error, setError] = useState("");
+  const [tab, setTab] = useState<"description" | "submissions">("description");
 
   const judging = submissionId !== null && submission?.status !== "done";
 
@@ -78,28 +81,33 @@ function ProblemView({ slug }: { slug: string }) {
     );
   if (!problem) return <main className="page">Loading problem…</main>;
 
+  const verdict = submission?.verdict ?? null;
   return (
     <main className="workbench">
-      <section className="statement">
-        <h1>{problem.title}</h1>
-        <p className="muted">
-          <span className="capital">{problem.difficulty}</span>, {problem.time_limit_ms / 1000}{" "}
-          seconds, {problem.memory_limit_mb} MB
-        </p>
-        {/* The file starts with "# Title", which the heading above already shows. */}
-        <Markdown>{problem.statement.replace(/^# .*\n/, "")}</Markdown>
-        {problem.samples.map((sample, index) => (
-          <div key={index} className="sample">
-            <h2>Example {problem.samples.length > 1 && index + 1}</h2>
-            <h3>Input</h3>
-            <pre>{sample.input}</pre>
-            <h3>Output</h3>
-            <pre>{sample.expected_output}</pre>
-          </div>
-        ))}
+      <section className="panel" aria-label="Problem">
+        <div className="panel-bar">
+          <button aria-pressed={tab === "description"} onClick={() => setTab("description")}>
+            Description
+          </button>
+          <button aria-pressed={tab === "submissions"} onClick={() => setTab("submissions")}>
+            Submissions
+          </button>
+        </div>
+        {tab === "description" ? (
+          <Description problem={problem} />
+        ) : loggedIn ? (
+          // A new key after each verdict, so the list is loaded again.
+          <MySubmissions key={`${submissionId}-${verdict}`} slug={slug} />
+        ) : (
+          <p className="panel-body muted">Log in to see your submissions.</p>
+        )}
       </section>
 
-      <section className="coding" aria-label="Your solution">
+      <section className="panel" aria-label="Your solution">
+        <div className="panel-bar">
+          <span className="panel-name">Code</span>
+          <span className="language">Python 3</span>
+        </div>
         <Editor
           value={code}
           onChange={(value) => {
@@ -110,25 +118,55 @@ function ProblemView({ slug }: { slug: string }) {
         <div className="submit-bar">
           <div role="status" className="result">
             {submissionId !== null && (
-              <VerdictBadge
-                status={submission?.status ?? "queued"}
-                verdict={submission?.verdict ?? null}
-              />
+              <VerdictBadge status={submission?.status ?? "queued"} verdict={verdict} />
             )}
-            {submission?.verdict && (
-              <span>
-                {submission.failed_test && `Stopped at test ${submission.failed_test}. `}
-                {verdictHelp(submission.verdict)}
-                {submission.verdict === "Accepted" && ` Slowest test: ${submission.runtime_ms} ms.`}
+            {verdict && (
+              <span className="muted">
+                {submission?.failed_test && `Stopped at test ${submission.failed_test}. `}
+                {verdictHelp(verdict)}
+                {verdict === "Accepted" && ` Runtime ${submission?.runtime_ms} ms.`}
               </span>
             )}
             {error && <span className="error">{error}</span>}
           </div>
-          <button className="primary" onClick={submit} disabled={judging}>
+          <button className="submit" onClick={submit} disabled={judging}>
             {loggedIn ? (judging ? "Judging…" : "Submit") : "Log in to submit"}
           </button>
         </div>
       </section>
     </main>
   );
+}
+
+function Description({ problem }: { problem: Problem }) {
+  return (
+    <div className="panel-body statement">
+      <h1>{problem.title}</h1>
+      <div className="facts">
+        <Difficulty level={problem.difficulty} />
+        <span>{problem.time_limit_ms / 1000} seconds</span>
+        <span>{problem.memory_limit_mb} MB</span>
+      </div>
+      {/* The file starts with "# Title", which the heading above already shows. */}
+      <Markdown>{problem.statement.replace(/^# .*\n/, "")}</Markdown>
+      {problem.samples.map((sample, index) => (
+        <div key={index} className="sample">
+          <h2>Example {problem.samples.length > 1 && index + 1}</h2>
+          <h3>Input</h3>
+          <pre>{sample.input}</pre>
+          <h3>Output</h3>
+          <pre>{sample.expected_output}</pre>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MySubmissions({ slug }: { slug: string }) {
+  const { data: items, error } = useLoad((signal) => api.problemSubmissions(slug, signal), slug);
+  if (error) return <p className="panel-body error">{error.message}</p>;
+  if (!items) return <p className="panel-body muted">Loading submissions…</p>;
+  if (items.length === 0)
+    return <p className="panel-body muted">You haven't submitted this one yet.</p>;
+  return <SubmissionTable items={items} />;
 }

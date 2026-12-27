@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import type { Theme } from "../theme";
 import {
   bounce,
   COLORS,
@@ -18,7 +19,35 @@ import {
   tileAt,
 } from "./timeline";
 
-export const BACKGROUND = "#dde3ec";
+const LOOKS = {
+  light: {
+    background: "#eef0f4",
+    ambient: 0.5,
+    sun: 2.3,
+    studio: "#8f9cb8",
+    reflections: 0.62,
+    belt: "#f7f9fc",
+    base: "#141b3a",
+    glass: "vec3(0.16, 0.27, 0.62)",
+    shine: "0.55",
+    shadow: 0.34,
+    glow: 0,
+  },
+  dark: {
+    background: "#0e0e10",
+    ambient: 0.35,
+    sun: 2.0,
+    studio: "#20222c",
+    reflections: 0.8,
+    belt: "#2a2b31",
+    base: "#1d1f29",
+    glass: "vec3(0.55, 0.64, 1.0)",
+    shine: "0.16", // white reflections are much stronger against black
+    shadow: 0.6,
+    glow: 0.34, // the box lights up the floor around it
+  },
+};
+type Look = (typeof LOOKS)[Theme];
 const BELT_TOP = 0.3;
 const REST_Y = BELT_TOP + 0.5;
 const BOX = 3.3; // width of the glass box
@@ -34,7 +63,7 @@ const SHOTS = [
   { at: [0.4, 3.1, 5.6], look: [-5.2, 0.5, 0], side: 0.25 }, // the queue
   { at: [8.6, 3.0, 5.4], look: [0, 1.75, 0], side: 0.22 }, // the glass box
   { at: [13.4, 3.4, 3.9], look: [5.0, 0.6, 0], side: 0.25 }, // the verdicts
-  { at: [8, 9, 13.5], look: [0, 4.3, 0], side: 0 }, // from above
+  { at: [8, 9, 13.5], look: [0, 4.9, 0], side: 0 }, // from above
 ].map((shot) => ({
   at: new THREE.Vector3(...shot.at),
   look: new THREE.Vector3(...shot.look),
@@ -254,7 +283,7 @@ function Explosion({ clock }: { clock: Clock }) {
  * Glass that is clear when seen straight on and tinted where it curves away,
  * plus white reflections of the studio lights.
  */
-function makeGlass(side: THREE.Side) {
+function makeGlass(side: THREE.Side, { glass, shine }: Look) {
   const material = new THREE.MeshPhysicalMaterial({
     color: "#000000", // no colour of its own, so all its light is reflections
     roughness: 0.04,
@@ -270,22 +299,50 @@ function makeGlass(side: THREE.Side) {
       float facing = abs(dot(normalize(normal), normalize(vViewPosition)));
       float rim = pow(1.0 - facing, 3.0);
       float shine = smoothstep(0.04, 0.42, dot(outgoingLight, vec3(0.333)));
-      vec3 tint = vec3(0.16, 0.27, 0.62);
-      gl_FragColor = vec4(mix(tint, vec3(1.0), shine), clamp(0.035 + rim * 0.5 + shine * 0.55, 0.0, 0.9));
+      vec3 tint = ${glass};
+      gl_FragColor = vec4(mix(tint, vec3(1.0), shine), clamp(0.035 + rim * 0.5 + shine * ${shine}, 0.0, 0.9));
       `,
     );
   };
   return material;
 }
 
+/** A soft round spot of light. */
+function makeGlow() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const context = canvas.getContext("2d")!;
+  const fade = context.createRadialGradient(128, 128, 0, 128, 128, 128);
+  fade.addColorStop(0, "#ffffff");
+  fade.addColorStop(0.35, "#777777");
+  fade.addColorStop(0.7, "#1a1a1a");
+  fade.addColorStop(1, "#000000");
+  context.fillStyle = fade;
+  context.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(canvas);
+}
+
 /** The sandbox: a glass cover, a base with a status light, and a scanning ring. */
-function Sandbox({ clock }: { clock: Clock }) {
+function Sandbox({ clock, look }: { clock: Clock; look: Look }) {
   const glass = useRef<THREE.Group>(null);
   const ring = useRef<THREE.Mesh>(null);
-  const [inside, outside] = useMemo(() => [makeGlass(THREE.BackSide), makeGlass(THREE.FrontSide)], []);
+  const [inside, outside] = useMemo(() => [makeGlass(THREE.BackSide, look), makeGlass(THREE.FrontSide, look)], []);
   const light = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false }), []);
   const ringMaterial = useMemo(
     () => new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false }),
+    [],
+  );
+  const glow = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        map: makeGlow(),
+        transparent: true,
+        opacity: look.glow,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+        fog: false,
+      }),
     [],
   );
   const frame = useMemo(() => {
@@ -308,6 +365,7 @@ function Sandbox({ clock }: { clock: Clock }) {
     if (glass.current) glass.current.position.y = BOX_Y + 0.02 + now.lift * 2.3;
     light.color.lerpColors(colors.waiting, colors.done.set(KIND_COLOR[now.kind]), now.result);
     ringMaterial.color.copy(light.color);
+    glow.color.copy(light.color);
     if (ring.current) {
       const sweep = 0.5 - 0.5 * Math.cos(now.test * Math.PI * 4); // down and up, twice
       ring.current.position.y = BELT_TOP + BOX - 0.25 - sweep * (BOX - 0.5);
@@ -318,8 +376,13 @@ function Sandbox({ clock }: { clock: Clock }) {
 
   return (
     <>
+      {look.glow > 0 && (
+        <mesh rotation-x={-Math.PI / 2} position-y={-0.04} material={glow}>
+          <planeGeometry args={[15, 15]} />
+        </mesh>
+      )}
       <RoundedBox args={[BOX + 0.7, 0.34, BOX + 0.7]} radius={0.14} position={[0, 0.12, 0]} castShadow receiveShadow>
-        <meshPhysicalMaterial color="#141b3a" roughness={0.35} clearcoat={0.6} />
+        <meshPhysicalMaterial color={look.base} roughness={0.35} clearcoat={0.6} />
       </RoundedBox>
       <RoundedBox args={[BOX + 0.24, 0.05, BOX + 0.24]} radius={0.02} position={[0, BELT_TOP - 0.005, 0]} material={light} />
       <RoundedBox args={[BOX + 0.08, 0.06, BOX + 0.08]} radius={0.02} position={[0, BELT_TOP - 0.004, 0]} receiveShadow>
@@ -335,15 +398,15 @@ function Sandbox({ clock }: { clock: Clock }) {
   );
 }
 
-function Stage() {
+function Stage({ look }: { look: Look }) {
   return (
     <>
-      <color attach="background" args={[BACKGROUND]} />
-      <fog attach="fog" args={[BACKGROUND, 17, 34]} />
-      <ambientLight intensity={0.5} color="#cfd9ff" />
+      <color attach="background" args={[look.background]} />
+      <fog attach="fog" args={[look.background, 17, 34]} />
+      <ambientLight intensity={look.ambient} color="#cfd9ff" />
       <directionalLight
         position={[-3, 11, 8]}
-        intensity={2.3}
+        intensity={look.sun}
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-radius={7}
@@ -353,8 +416,8 @@ function Stage() {
         <orthographicCamera attach="shadow-camera" args={[-13, 13, 9, -9, 1, 32]} />
       </directionalLight>
       {/* A pretend photo studio: glowing panels that show up as reflections. */}
-      <Environment resolution={512} frames={1} environmentIntensity={0.62}>
-        <color attach="background" args={["#8f9cb8"]} />
+      <Environment resolution={512} frames={1} environmentIntensity={look.reflections}>
+        <color attach="background" args={[look.studio]} />
         <Lightformer intensity={3.5} position={[0, 7, 0]} rotation-x={Math.PI / 2} scale={[12, 5, 1]} />
         <Lightformer intensity={2.6} position={[-7, 3, 4]} rotation-y={Math.PI / 2} scale={[7, 4, 1]} />
         <Lightformer intensity={1.8} position={[7, 3, 3]} rotation-y={-Math.PI / 2} scale={[3, 6, 1]} />
@@ -363,10 +426,10 @@ function Stage() {
       </Environment>
       <mesh rotation-x={-Math.PI / 2} position-y={-0.06} receiveShadow>
         <planeGeometry args={[120, 120]} />
-        <shadowMaterial color="#26305c" opacity={0.34} />
+        <shadowMaterial color={look.glow ? "#000000" : "#26305c"} opacity={look.shadow} />
       </mesh>
       <RoundedBox args={[26, 0.3, 1.5]} radius={0.12} position={[0, 0.14, 0]} castShadow receiveShadow>
-        <meshPhysicalMaterial color="#f7f9fc" roughness={0.4} clearcoat={0.5} />
+        <meshPhysicalMaterial color={look.belt} roughness={0.4} clearcoat={0.5} />
       </RoundedBox>
     </>
   );
@@ -380,14 +443,16 @@ function Ticker({ clock, playing }: { clock: Clock; playing: boolean }) {
   return null;
 }
 
-type Props = { playing: boolean; still: boolean };
+type Props = { playing: boolean; still: boolean; theme: Theme };
 
-export default function Scene({ playing, still }: Props) {
+export default function Scene({ playing, still, theme }: Props) {
+  const look = LOOKS[theme];
   // Starts just before the exploding tile, the most telling moment.
   const clock = useRef(PERIOD * (still ? 1.62 : 1.02));
   const phone = window.innerWidth < 860;
   return (
     <Canvas
+      key={theme} // build the scene again in the other colours
       flat // keep our exact colours instead of a film look
       shadows="percentage"
       dpr={[1, phone ? 1.5 : 1.75]}
@@ -399,10 +464,10 @@ export default function Scene({ playing, still }: Props) {
     >
       <Ticker clock={clock} playing={playing && !still} />
       <CameraRig still={still} />
-      <Stage />
+      <Stage look={look} />
       <Tiles clock={clock} />
       <Explosion clock={clock} />
-      <Sandbox clock={clock} />
+      <Sandbox clock={clock} look={look} />
     </Canvas>
   );
 }

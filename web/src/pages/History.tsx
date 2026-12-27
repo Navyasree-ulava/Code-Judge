@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, ApiError } from "../api";
+import { SubmissionTable } from "../SubmissionTable";
 import { useLoad } from "../useLoad";
-import { VerdictBadge } from "../verdict";
 
 const PAGE_SIZE = 50; // the same as the API's
 
@@ -25,7 +25,7 @@ export function History() {
   const problem = error?.message || moreError;
   return (
     <main className="page">
-      <h1>Your submissions</h1>
+      <h1>Submissions</h1>
       {problem && (
         <p role="alert" className="error">
           {problem}
@@ -38,31 +38,8 @@ export function History() {
         </p>
       )}
       {items && items.length > 0 && (
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Verdict</th>
-                <th>Problem</th>
-                <th>Slowest test</th>
-                <th>Submitted</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id}>
-                  <td>
-                    <VerdictBadge status={item.status} verdict={item.verdict} />
-                  </td>
-                  <td>
-                    <Link to={`/problems/${item.problem_slug}`}>{item.problem_slug}</Link>
-                  </td>
-                  <td>{item.runtime_ms === null ? "–" : `${item.runtime_ms} ms`}</td>
-                  <td>{new Date(item.created_at).toLocaleString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="panel">
+          <SubmissionTable items={items} showProblem />
         </div>
       )}
       {items && items.length >= PAGE_SIZE && hasMore && (

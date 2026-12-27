@@ -29,53 +29,55 @@ export function Login() {
 
   return (
     <main className="page narrow">
-      <h1>{isNew ? "Create an account" : "Log in"}</h1>
-      <form onSubmit={submit} className="stack">
-        <label>
-          Email
-          <input
-            type="email"
-            autoComplete="email"
-            required
-            maxLength={254}
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            autoComplete={isNew ? "new-password" : "current-password"}
-            required
-            minLength={8}
-            maxLength={128}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-          {isNew && <small>At least 8 characters.</small>}
-        </label>
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        <button className="primary" disabled={busy}>
-          {isNew ? "Create account" : "Log in"}
-        </button>
-      </form>
-      <p>
-        {isNew ? "Already have an account? " : "New here? "}
-        <button
-          className="link"
-          onClick={() => {
-            setIsNew(!isNew);
-            setError("");
-          }}
-        >
-          {isNew ? "Log in" : "Create an account"}
-        </button>
-      </p>
+      <div className="panel form-panel">
+        <h1>{isNew ? "Create your account" : "Welcome back"}</h1>
+        <form onSubmit={submit} className="stack">
+          <label>
+            Email
+            <input
+              type="email"
+              autoComplete="email"
+              required
+              maxLength={254}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </label>
+          <label>
+            Password
+            <input
+              type="password"
+              autoComplete={isNew ? "new-password" : "current-password"}
+              required
+              minLength={8}
+              maxLength={128}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            {isNew && <small>At least 8 characters.</small>}
+          </label>
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+          <button className="primary" disabled={busy}>
+            {isNew ? "Create account" : "Log in"}
+          </button>
+        </form>
+        <p>
+          {isNew ? "Already have an account? " : "New here? "}
+          <button
+            className="link"
+            onClick={() => {
+              setIsNew(!isNew);
+              setError("");
+            }}
+          >
+            {isNew ? "Log in" : "Create an account"}
+          </button>
+        </p>
+      </div>
     </main>
   );
 }

@@ -30,6 +30,13 @@ test("a new user can register, solve a problem and see the verdict", async ({ pa
   await page.getByRole("button", { name: "Submit" }).click();
   await expect(page.getByRole("status")).toContainText("Accepted");
 
+  await page.getByRole("button", { name: "Submissions" }).click(); // the tab beside the code
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+
+  await page.getByRole("link", { name: "Problems" }).click();
+  await expect(page.getByText("1 of")).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Reverse" })).toContainText("Solved");
+
   await page.getByRole("link", { name: "Submissions" }).click();
   await expect(page.locator("tbody tr")).toHaveCount(2);
   await expect(page.locator("tbody tr").first()).toContainText("Accepted");
@@ -64,4 +71,17 @@ test("the landing page works with animation turned off", async ({ browser }) => 
   await expect(page.getByRole("button", { name: "Pause animation" })).toHaveCount(0);
   expect(errors).toEqual([]);
   await page.close();
+});
+
+test("problems can be searched, and the theme is remembered", async ({ page }) => {
+  await page.goto("/problems");
+  await page.getByLabel("Search problems").fill("REV");
+  await expect(page.getByRole("listitem")).toHaveText([/Reverse a String/]);
+  await page.getByRole("button", { name: "hard" }).click();
+  await expect(page.getByText("No problems match")).toBeVisible();
+
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "Use light theme" }).click();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });

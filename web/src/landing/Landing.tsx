@@ -1,7 +1,11 @@
 import { Component, lazy, Suspense, useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { api } from "../api";
 import { useAuth } from "../auth";
-import { VerdictBadge } from "../verdict";
+import { ProblemTable } from "../ProblemTable";
+import { useTheme } from "../theme";
+import { useLoad } from "../useLoad";
+import { VerdictBadge, verdictHelp } from "../verdict";
 
 // Loaded after the text, so the page is readable straight away.
 const Scene = lazy(async () => {
@@ -28,28 +32,27 @@ class HideOnError extends Component<{ children: ReactNode }> {
   }
 }
 
-const VERDICTS = [
-  "Accepted",
-  "Wrong Answer",
-  "Time Limit Exceeded",
-  "Memory Limit Exceeded",
-  "Runtime Error",
-];
+const VERDICTS = ["Accepted", "Wrong Answer", "Time Limit Exceeded", "Runtime Error"];
 
 export function Landing() {
   const { loggedIn } = useAuth();
+  const { theme } = useTheme();
+  const { data: problems } = useLoad(api.problems, `problems-${loggedIn}`);
   const [webgl] = useState(canUseWebGL);
   const [still] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [playing, setPlaying] = useState(true);
 
-  const start = loggedIn ? (
-    <Link className="button primary" to="/problems">
-      Solve a problem
-    </Link>
-  ) : (
-    <Link className="button primary" to="/login" state={{ isNew: true }}>
-      Create an account
-    </Link>
+  const actions = (
+    <div className="actions">
+      <Link className="button primary" to="/problems">
+        Start solving
+      </Link>
+      {!loggedIn && (
+        <Link className="button" to="/login" state={{ isNew: true }}>
+          Create an account
+        </Link>
+      )}
+    </div>
   );
 
   return (
@@ -58,7 +61,7 @@ export function Landing() {
         {webgl && (
           <HideOnError>
             <Suspense fallback={null}>
-              <Scene playing={playing} still={still} />
+              <Scene playing={playing} still={still} theme={theme} />
             </Suspense>
           </HideOnError>
         )}
@@ -66,66 +69,59 @@ export function Landing() {
 
       <section className="hero">
         <div className="copy">
-          <h1>Your code, judged in a glass box.</h1>
+          <h1>Get better at coding, one problem at a time.</h1>
           <p>
-            Pick a problem, write Python in your browser and submit. It runs against hidden tests in
-            a sealed sandbox, and you get a clear verdict.
+            Pick a challenge, write your solution in the browser and find out straight away if it
+            works.
           </p>
-          <div className="actions">
-            {start}
-            <Link className="button" to="/problems">
-              See the problems
-            </Link>
+          {actions}
+        </div>
+      </section>
+
+      <section>
+        <div className="copy">
+          <h2>Find your next challenge</h2>
+          <p>Warm up with an easy one, then work your way up. We keep track of what you solve.</p>
+          {problems && problems.length > 0 && (
+            <div className="panel">
+              <ProblemTable problems={problems.slice(0, 4)} />
+              <Link className="panel-link" to="/problems">
+                See all problems
+              </Link>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section>
+        <div className="copy">
+          <h2>Just open it and code</h2>
+          <p>
+            A proper code editor, with nothing to install. Your draft is saved as you type, so you
+            can leave and come back to it.
+          </p>
+          <div className="panel sample-code">
+            <div className="panel-bar">
+              <span className="panel-name">Reverse a String</span>
+              <span className="language">Python 3</span>
+            </div>
+            <pre>
+              <i>text</i> = <b>input</b>(){"\n"}
+              <b>print</b>(text[::<u>-1</u>])
+            </pre>
           </div>
         </div>
       </section>
 
       <section>
         <div className="copy">
-          <h2>First, it waits its turn</h2>
-          <p>
-            Your submission is saved, then joins a queue. Workers take the next one as soon as they
-            are free. If a worker crashes, another picks up its work.
-          </p>
-        </div>
-      </section>
-
-      <section>
-        <div className="copy">
-          <h2>Then the glass comes down</h2>
-          <p>
-            Every test gets a fresh container that is thrown away afterwards. If your code blows up,
-            it only blows up in there.
-          </p>
-          <dl className="limits">
-            <div>
-              <dt>Network</dt>
-              <dd>none</dd>
-            </div>
-            <div>
-              <dt>Processes</dt>
-              <dd>64 at most</dd>
-            </div>
-            <div>
-              <dt>Output</dt>
-              <dd>1 MB</dd>
-            </div>
-            <div>
-              <dt>Files</dt>
-              <dd>read-only</dd>
-            </div>
-          </dl>
-        </div>
-      </section>
-
-      <section>
-        <div className="copy">
-          <h2>You get a straight answer</h2>
-          <p>Judging stops at the first test that fails and tells you which one it was.</p>
-          <ul className="verdicts">
+          <h2>Know what to fix</h2>
+          <p>Every submission gets a clear answer. If a test fails, you'll see which one.</p>
+          <ul className="panel verdicts">
             {VERDICTS.map((verdict) => (
               <li key={verdict}>
                 <VerdictBadge status="done" verdict={verdict} />
+                <span className="muted">{verdictHelp(verdict)}</span>
               </li>
             ))}
           </ul>
@@ -134,8 +130,8 @@ export function Landing() {
 
       <section className="closing">
         <div className="copy">
-          <h2>Put something in the box</h2>
-          <div className="actions">{start}</div>
+          <h2>{loggedIn ? "Ready for the next one?" : "Ready for your first one?"}</h2>
+          {actions}
         </div>
       </section>
 

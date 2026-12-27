@@ -3,12 +3,24 @@ import * as monaco from "monaco-editor/editor/editor.api";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import "monaco-editor/features/register.all";
 import "monaco-editor/languages/definitions/python/register";
+import { useTheme } from "./theme";
 
 // Use our own copy of the editor instead of downloading one from another site.
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 loader.config({ monaco });
 
-monaco.editor.defineTheme("judge", {
+monaco.editor.defineTheme("judge-dark", {
+  base: "vs-dark",
+  inherit: true,
+  rules: [
+    { token: "comment", foreground: "7f8794" },
+    { token: "keyword", foreground: "9aa7ff" },
+    { token: "string", foreground: "7fd6a0" },
+    { token: "number", foreground: "f5b971" },
+  ],
+  colors: { "editor.background": "#1b1b1e", "editor.lineHighlightBackground": "#232327" },
+});
+monaco.editor.defineTheme("judge-light", {
   base: "vs",
   inherit: true,
   rules: [
@@ -23,11 +35,12 @@ monaco.editor.defineTheme("judge", {
 type Props = { value: string; onChange: (value: string) => void };
 
 export function Editor({ value, onChange }: Props) {
+  const { theme } = useTheme();
   return (
     <MonacoEditor
       className="editor"
       language="python"
-      theme="judge"
+      theme={`judge-${theme}`}
       value={value}
       onChange={(text) => onChange(text ?? "")}
       loading="Loading editor…"

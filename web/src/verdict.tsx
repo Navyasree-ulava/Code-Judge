@@ -19,7 +19,7 @@ function tone(status: string, verdict: string | null) {
 
 const MARKS = { waiting: "", good: "✓", limit: "!", bad: "✕", neutral: "?" };
 
-/** A small tile in the verdict's colour, like the ones on the landing page. */
+/** A small tile and the verdict's name, both in the verdict's colour. */
 export function VerdictBadge({ status, verdict }: { status: string; verdict: string | null }) {
   const kind = tone(status, verdict);
   const label = status === "done" ? verdict : status === "running" ? "Running" : "Queued";

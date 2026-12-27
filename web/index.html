@@ -1,10 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Solve coding problems in your browser. Your code runs in a sealed sandbox and gets a clear verdict." />
+    <meta name="description" content="Practise coding problems in your browser and find out straight away if your solution works." />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <script>
+      // Runs before the first paint, so the wrong theme never flashes.
+      if (localStorage.getItem("code-judge-theme") === "light")
+        document.documentElement.dataset.theme = "light";
+    </script>
     <title>Code Judge</title>
   </head>
   <body>

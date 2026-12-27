@@ -1,8 +1,13 @@
 // Every call to our API goes through this file.
 
-export type ProblemSummary = { slug: string; title: string; difficulty: string };
+export type ProblemSummary = {
+  slug: string;
+  title: string;
+  difficulty: string;
+  progress: "solved" | "attempted" | null;
+};
 
-export type Problem = ProblemSummary & {
+export type Problem = Omit<ProblemSummary, "progress"> & {
   statement: string;
   time_limit_ms: number;
   memory_limit_mb: number;
@@ -12,6 +17,7 @@ export type Problem = ProblemSummary & {
 export type SubmissionSummary = {
   id: number;
   problem_slug: string;
+  problem_title: string;
   language: string;
   status: "queued" | "running" | "done";
   verdict: string | null;
@@ -84,6 +90,12 @@ export const api = {
     request<{ id: number }>("/submissions", { problem_slug, language: "python", source_code }),
   submission: (id: number, signal?: AbortSignal) =>
     request<Submission>(`/submissions/${id}`, undefined, signal),
+  problemSubmissions: (slug: string, signal?: AbortSignal) =>
+    request<SubmissionSummary[]>(
+      `/submissions?problem=${encodeURIComponent(slug)}`,
+      undefined,
+      signal,
+    ),
   submissions: (before?: number, signal?: AbortSignal) =>
     request<SubmissionSummary[]>(
       `/submissions${before ? `?before=${before}` : ""}`,

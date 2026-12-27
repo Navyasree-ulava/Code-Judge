@@ -119,3 +119,26 @@ test("C++ mistakes are explained, and solving earns points", async ({ page }) =>
   await page.getByRole("button", { name: "Open in editor" }).click();
   await expect(page.getByLabel("Language")).toHaveValue("cpp");
 });
+
+test("a problem can still be read when the editor cannot load", async ({ page }) => {
+  await page.route(/\/assets\/Editor-.*\.js/, (route) => route.abort());
+  await page.goto("/problems/sum");
+  await expect(page.getByRole("alert")).toContainText("couldn't load");
+  await expect(page.getByRole("heading", { name: "Sum" })).toBeVisible();
+
+  await page.unroute(/\/assets\/Editor-.*\.js/);
+  await page.getByRole("button", { name: "Reload the page" }).click();
+  await expect(page.locator(".view-lines")).toBeVisible();
+});
+
+test("every problem opens", async ({ page }) => {
+  await page.goto("/problems");
+  const links = page.locator(".problem-rows a");
+  await expect(links).toHaveCount(16);
+  for (const title of await links.allTextContents()) {
+    await page.getByRole("link", { name: title, exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    await expect(page.locator(".view-lines")).toBeVisible();
+    await page.getByRole("link", { name: "Problems" }).click();
+  }
+});

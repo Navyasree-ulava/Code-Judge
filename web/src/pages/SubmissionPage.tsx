@@ -1,12 +1,12 @@
 import { Link, useNavigate, useParams } from "react-router";
 import { api } from "../api";
 import { saveDraft } from "../drafts";
-import { Editor } from "../Editor";
 import { useLanguages } from "../languages";
+import { LazyEditor } from "../LazyEditor";
 import { useLoad } from "../useLoad";
 import { VerdictBadge, verdictHelp } from "../verdict";
 
-export default function SubmissionPage() {
+export function SubmissionPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const languages = useLanguages();
@@ -57,7 +57,7 @@ export default function SubmissionPage() {
             })}
           </span>
         </div>
-        <Editor value={submission.source_code} language={language?.editor ?? ""} readOnly />
+        <LazyEditor value={submission.source_code} language={language?.editor ?? ""} readOnly />
       </div>
     </main>
   );

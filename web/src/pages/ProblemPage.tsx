@@ -4,8 +4,8 @@ import { useNavigate, useParams } from "react-router";
 import { api, ApiError, type Problem, type Submission } from "../api";
 import { useAuth } from "../auth";
 import { readDraft, readLanguage, saveDraft, saveLanguage } from "../drafts";
-import { Editor } from "../Editor";
 import { useLanguages } from "../languages";
+import { LazyEditor } from "../LazyEditor";
 import { Difficulty } from "../ProblemTable";
 import { SubmissionTable } from "../SubmissionTable";
 import { useLoad } from "../useLoad";
@@ -13,7 +13,7 @@ import { VerdictBadge, verdictHelp } from "../verdict";
 
 const POLL_MS = 700;
 
-export default function ProblemPage() {
+export function ProblemPage() {
   const { slug = "" } = useParams();
   return <ProblemView key={slug} slug={slug} />; // a fresh page for each problem
 }
@@ -130,7 +130,7 @@ function ProblemView({ slug }: { slug: string }) {
           </select>
         </div>
         {language ? (
-          <Editor
+          <LazyEditor
             key={language.id} // so that undo never brings back the other language's code
             value={code}
             language={language.editor}

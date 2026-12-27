@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import { preloadEditor } from "../LazyEditor";
 import { ProblemTable } from "../ProblemTable";
 import { useLoad } from "../useLoad";
 
@@ -10,6 +11,7 @@ export function Problems() {
   const { loggedIn } = useAuth();
   // Loaded again after logging in or out, because the progress marks change.
   const { data: problems, error } = useLoad(api.problems, `problems-${loggedIn}`);
+  useEffect(preloadEditor, []);
   const [search, setSearch] = useState("");
   const [level, setLevel] = useState("all");
 

@@ -39,7 +39,7 @@ type Props = {
   readOnly?: boolean;
 };
 
-export function Editor({ value, language, onChange, readOnly = false }: Props) {
+export default function Editor({ value, language, onChange, readOnly = false }: Props) {
   const { theme } = useTheme();
   return (
     <MonacoEditor

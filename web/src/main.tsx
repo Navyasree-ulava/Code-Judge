@@ -1,20 +1,19 @@
 import "@fontsource-variable/martian-mono";
 import "@fontsource-variable/schibsted-grotesk";
-import { lazy, StrictMode, Suspense, useEffect } from "react";
+import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, NavLink, Outlet, Route, Routes, useLocation } from "react-router";
 import { AuthProvider, RequireLogin, useAuth } from "./auth";
+import { LoadBoundary } from "./LoadBoundary";
 import { Landing } from "./landing/Landing";
 import { History } from "./pages/History";
 import { Login } from "./pages/Login";
+import { ProblemPage } from "./pages/ProblemPage";
 import { Profile } from "./pages/Profile";
 import { Problems } from "./pages/Problems";
+import { SubmissionPage } from "./pages/SubmissionPage";
 import { ThemeButton, ThemeProvider } from "./theme";
 import "./styles.css";
-
-// The code editor is large, so it is downloaded only when a problem is opened.
-const ProblemPage = lazy(() => import("./pages/ProblemPage"));
-const SubmissionPage = lazy(() => import("./pages/SubmissionPage"));
 
 function Header() {
   const { loggedIn } = useAuth();
@@ -52,9 +51,9 @@ function Layout() {
   return (
     <>
       <Header />
-      <Suspense fallback={<main className="page">Loading…</main>}>
+      <LoadBoundary key={pathname}>
         <Outlet />
-      </Suspense>
+      </LoadBoundary>
     </>
   );
 }

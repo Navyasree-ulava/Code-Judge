@@ -860,6 +860,13 @@ progress.hard::-moz-progress-bar {
   flex: 1;
   min-height: 0;
 }
+.load-error {
+  flex: 1;
+  padding: 1.5rem;
+}
+.load-error p {
+  margin: 0 0 1rem;
+}
 .submit-bar {
   display: flex;
   align-items: center;

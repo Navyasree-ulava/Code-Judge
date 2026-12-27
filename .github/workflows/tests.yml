@@ -1,0 +1,68 @@
+name: Tests
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: sandbox and attacks
+            files: tests/test_sandbox.py tests/test_limits.py tests/test_attacks.py tests/test_cpp.py
+          - name: everything else
+            files: >-
+              --ignore=tests/test_sandbox.py --ignore=tests/test_limits.py
+              --ignore=tests/test_attacks.py --ignore=tests/test_cpp.py
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Prepare the sandbox images, database and queue
+        run: |
+          docker pull --quiet python:3.12-slim
+          docker build --quiet --tag code-judge-cpp - < images/cpp.Dockerfile
+          docker compose up --detach --wait
+      - name: Run the tests
+        shell: bash # stops at the first error, also inside a pipe
+        run: python -m pytest -q ${{ matrix.files }} 2>&1 | tee tests.log
+      - name: Show the failures on the page of this run
+        if: failure()
+        run: echo "::error::$(grep -E '^(E  |FAILED|ERROR)' tests.log | tail -n 40 | sed 's/%/%25/g' | sed -z 's/\n/%0A/g')"
+
+  website:
+    name: Website
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: pip install -r requirements.txt
+      - name: Prepare the sandbox images, database and queue
+        run: |
+          docker pull --quiet python:3.12-slim
+          docker build --quiet --tag code-judge-cpp - < images/cpp.Dockerfile
+          docker compose up --detach --wait
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - name: Check types, build and run the browser tests
+        run: npx playwright test --reporter=list,github
+        working-directory: web

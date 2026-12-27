@@ -1,0 +1,35 @@
+# Every run gets a new, empty machine, so nothing else slows the workers down.
+name: Load test
+on:
+  workflow_dispatch: # the "Run workflow" button on GitHub
+  push:
+    paths: [tests/measure_load.py, .github/workflows/load-test.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Prepare the sandbox images, database and queue
+        run: |
+          docker pull --quiet python:3.12-slim
+          docker build --quiet --tag code-judge-cpp - < images/cpp.Dockerfile
+          docker compose up --detach --wait
+      - name: Describe the machine
+        run: |
+          echo "::notice title=Machine::$(nproc) CPUs, $(lscpu | sed -n 's/^Model name: *//p'), $(free -h | awk '/Mem/ {print $2}') memory, Docker $(docker version --format '{{.Server.Version}}'), $(uname -sr)"
+      - name: Measure with 1, 2 and 4 workers
+        shell: bash
+        run: python -m tests.measure_load 2>&1 | tee load.log
+      - name: Show the error on the page of this run
+        if: failure()
+        run: echo "::error::$(tail -n 20 load.log | sed 's/%/%25/g' | sed -z 's/\n/%0A/g')"

@@ -9,25 +9,29 @@ from sqlalchemy import create_engine, text
 from api.database import engine
 from api.queue import connect
 
-DATABASE = "code_judge_e2e"
-STREAM = "e2e-submissions"
+PYTHON = [sys.executable, "-m"]
+
+
+def empty_system(database: str, stream: str) -> dict[str, str]:
+    """Create a fresh database and queue. Returns the environment that uses them."""
+    admin = create_engine(engine.url, isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text(f"DROP DATABASE IF EXISTS {database} WITH (FORCE)"))
+        connection.execute(text(f"CREATE DATABASE {database}"))
+    connect(timeout=5).delete(stream, "auth-attempts:127.0.0.1")
+
+    url = engine.url.set(database=database).render_as_string(hide_password=False)
+    env = {**os.environ, "DATABASE_URL": url, "QUEUE_STREAM": stream}
+    subprocess.run([*PYTHON, "alembic", "upgrade", "head"], env=env, check=True)
+    subprocess.run([*PYTHON, "api.seed"], env=env, check=True)
+    return env
 
 
 def main() -> None:
-    admin = create_engine(engine.url, isolation_level="AUTOCOMMIT")
-    with admin.connect() as connection:
-        connection.execute(text(f"DROP DATABASE IF EXISTS {DATABASE} WITH (FORCE)"))
-        connection.execute(text(f"CREATE DATABASE {DATABASE}"))
-    connect(timeout=5).delete(STREAM, "auth-attempts:127.0.0.1")
-
-    url = engine.url.set(database=DATABASE).render_as_string(hide_password=False)
-    env = {**os.environ, "DATABASE_URL": url, "QUEUE_STREAM": STREAM}
-    python = [sys.executable, "-m"]
-    subprocess.run([*python, "alembic", "upgrade", "head"], env=env, check=True)
-    subprocess.run([*python, "api.seed"], env=env, check=True)
-    worker = subprocess.Popen([*python, "worker.main"], env=env)
+    env = empty_system("code_judge_e2e", "e2e-submissions")
+    worker = subprocess.Popen([*PYTHON, "worker.main"], env=env)
     try:
-        subprocess.run([*python, "uvicorn", "api.main:app", "--port", "8001"], env=env)
+        subprocess.run([*PYTHON, "uvicorn", "api.main:app", "--port", "8001"], env=env)
     finally:
         worker.terminate()
         worker.wait()

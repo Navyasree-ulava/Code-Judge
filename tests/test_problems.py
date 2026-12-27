@@ -9,6 +9,7 @@ import pytest
 from api.models import POINTS
 from api.seed import PROBLEMS
 from judge.compare import outputs_match
+from judge.sandbox import OUTPUT_LIMIT_BYTES
 from judge.verdict import load_tests
 
 
@@ -18,6 +19,8 @@ def test_our_solution_passes(folder):
     tests = load_tests(folder)
     assert info["difficulty"] in POINTS
     assert 0 < info["sample_count"] < len(tests)  # some tests must stay hidden
+    # Otherwise even a correct answer would get Output Limit Exceeded.
+    assert max(len(test.expected) for test in tests) < OUTPUT_LIMIT_BYTES * 0.9
     for number, test in enumerate(tests, start=1):
         result = subprocess.run(
             [sys.executable, folder / "solution.py"],

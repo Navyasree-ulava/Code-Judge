@@ -88,8 +88,33 @@ def test_api_does_not_load_the_sandbox():
 
 def test_problem_list(client):
     assert client.get("/problems").json() == [
-        {"slug": "sum", "title": "Sum", "difficulty": "easy"}
+        {"slug": "sum", "title": "Sum", "difficulty": "easy", "progress": None}
     ]
+
+
+def test_problem_list_shows_only_my_progress(visitor, sessions):
+    alice, bob = log_in_new_user(visitor), log_in_new_user(visitor)
+
+    def finish(verdict):
+        submission_id = submit(alice).json()["id"]
+        with sessions() as session:
+            submission = session.get(Submission, submission_id)
+            submission.status, submission.verdict = "done", verdict
+            session.commit()
+        return alice.get("/problems").json()[0]["progress"]
+
+    assert finish("Wrong Answer") == "attempted"
+    assert finish("Accepted") == "solved"
+    assert finish("Wrong Answer") == "solved"  # a later mistake does not undo it
+    assert bob.get("/problems").json()[0]["progress"] is None
+    assert visitor.get("/problems").json()[0]["progress"] is None
+
+
+def test_history_can_be_for_one_problem(client):
+    submission_id = submit(client).json()["id"]
+    mine = client.get("/submissions", params={"problem": "sum"}).json()
+    assert [s["id"] for s in mine] == [submission_id]
+    assert client.get("/submissions", params={"problem": "other"}).json() == []
 
 
 def test_hidden_tests_are_never_returned(client):

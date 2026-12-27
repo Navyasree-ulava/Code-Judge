@@ -17,7 +17,7 @@ from api.queue import connect, enqueue
 from api.schemas import (
     Credentials,
     ProblemDetail,
-    ProblemSummary,
+    ProblemListItem,
     SampleTest,
     SubmissionCreate,
     SubmissionCreated,
@@ -46,13 +46,20 @@ DatabaseSession = Annotated[Session, Depends(get_session)]
 Queue = Annotated[Redis, Depends(get_queue)]
 
 
-def get_current_user(
+def get_visitor(
     session: DatabaseSession,
     header: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-) -> User:
-    """Authentication: work out who is calling from their token."""
+) -> User | None:
+    """Authentication: work out who is calling from their token, if anyone."""
     user_id = read_token(header.credentials) if header else None
-    user = session.get(User, user_id) if user_id is not None else None
+    return session.get(User, user_id) if user_id is not None else None
+
+
+Visitor = Annotated[User | None, Depends(get_visitor)]
+
+
+def get_current_user(user: Visitor) -> User:
+    """For pages that need a login."""
     if user is None:
         raise HTTPException(401, "Please log in", {"WWW-Authenticate": "Bearer"})
     return user
@@ -128,9 +135,30 @@ def find_problem(session: Session, slug: str) -> Problem:
     return problem
 
 
-@app.get("/problems", response_model=list[ProblemSummary])
-def list_problems(session: DatabaseSession):
-    return session.scalars(select(Problem).order_by(Problem.id)).all()
+@app.get("/problems")
+def list_problems(session: DatabaseSession, user: Visitor) -> list[ProblemListItem]:
+    solved, attempted = set(), set()
+    if user is not None:
+        tried = session.execute(
+            select(Submission.problem_id, Submission.verdict)
+            .where(Submission.user_id == user.id)
+            .distinct()
+        )
+        for problem_id, verdict in tried:
+            (solved if verdict == "Accepted" else attempted).add(problem_id)
+    return [
+        ProblemListItem(
+            slug=problem.slug,
+            title=problem.title,
+            difficulty=problem.difficulty,
+            progress=(
+                "solved" if problem.id in solved
+                else "attempted" if problem.id in attempted
+                else None
+            ),
+        )
+        for problem in session.scalars(select(Problem).order_by(Problem.id))
+    ]
 
 
 @app.get("/problems/{slug}")
@@ -174,7 +202,12 @@ def create_submission(
 
 
 @app.get("/submissions", response_model=list[SubmissionSummary])
-def list_submissions(session: DatabaseSession, user: CurrentUser, before: int | None = None):
+def list_submissions(
+    session: DatabaseSession,
+    user: CurrentUser,
+    before: int | None = None,
+    problem: str | None = None,
+):
     """My newest submissions. For the next page, pass the last ID as `before`."""
     query = (
         select(Submission)
@@ -185,6 +218,8 @@ def list_submissions(session: DatabaseSession, user: CurrentUser, before: int | 
     )
     if before is not None:
         query = query.where(Submission.id < before)
+    if problem is not None:
+        query = query.where(Submission.problem.has(slug=problem))
     return session.scalars(query).all()
 
 

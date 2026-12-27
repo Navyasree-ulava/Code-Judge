@@ -46,6 +46,10 @@ class ProblemSummary(FromTable):
     difficulty: str
 
 
+class ProblemListItem(ProblemSummary):
+    progress: Literal["solved", "attempted"] | None  # None also when not logged in
+
+
 class SampleTest(FromTable):
     input: str
     expected_output: str

@@ -413,6 +413,16 @@ th {
   }
 }
 
+@media (max-width: 480px) {
+  .site-header {
+    font-size: 0.95rem;
+    white-space: nowrap;
+  }
+  .brand {
+    gap: 0.4rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .waiting .tile {
     animation: none;

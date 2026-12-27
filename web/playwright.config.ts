@@ -6,7 +6,7 @@ const python = process.platform === "win32" ? ".venv\\Scripts\\python" : "python
 
 export default defineConfig({
   testDir: "e2e",
-  timeout: 45_000,
+  timeout: 120_000, // one test judges up to three programs
   expect: { timeout: 30_000 }, // judging takes a few seconds
   workers: 2,
   fullyParallel: true,

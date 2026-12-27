@@ -29,8 +29,9 @@ def main() -> int:
         parser.error(f"the file must end in {' or '.join(ENDINGS)}")
     result = judge(args.solution, tests, language=LANGUAGES[language])
     print(result.verdict.value)
+    print(f"Passed {result.passed} of {len(tests)} tests")
     if result.failed_test is not None:
-        print(f"Failed on test {result.failed_test} of {len(tests)}")
+        print(f"Failed on test {result.failed_test}")
     print(f"Slowest test: {result.runtime_ms} ms")
     if result.verdict in (Verdict.RUNTIME_ERROR, Verdict.COMPILATION_ERROR, Verdict.SYSTEM_ERROR):
         print(result.detail[-2000:], file=sys.stderr)

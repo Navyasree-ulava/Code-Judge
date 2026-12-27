@@ -57,6 +57,20 @@ def test_only_clock_timeouts_get_a_second_run(monkeypatch, runs, verdict):
     assert next(results, None) is None  # every planned run was used
 
 
+def test_all_tests_can_be_run_even_after_a_failure(solution_file):
+    tests = [TestCase("", "no"), TestCase("", "5"), TestCase("", "no")]
+    solution = solution_file("print(5)")
+    result = judge(solution, tests, run_all=True)
+    assert (result.failed_test, result.passed, len(result.results)) == (1, 1, 3)
+    result = judge(solution, tests)
+    assert (result.failed_test, result.passed, len(result.results)) == (1, 0, 1)
+
+
+def test_long_and_strange_output_is_made_safe_to_store():
+    assert verdict_module.shorten("a\0b") == "a\ufffdb"
+    assert len(verdict_module.shorten("x" * 1_000_000)) < 5000
+
+
 def test_docker_failure_is_system_error(solution_file):
     step = replace(LANGUAGES["python"].run, image="code-judge-no-such-image")
     language = replace(LANGUAGES["python"], run=step)

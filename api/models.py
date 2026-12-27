@@ -2,7 +2,17 @@
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from api.database import Base
@@ -65,6 +75,8 @@ class Submission(Base):
     problem_id: Mapped[int] = mapped_column(ForeignKey("problems.id"), index=True)
     language: Mapped[str] = mapped_column(String(20))
     source_code: Mapped[str] = mapped_column(Text)
+    # A try on the examples, made before submitting. It never counts for anything.
+    samples_only: Mapped[bool] = mapped_column(default=False, server_default=false())
     status: Mapped[str] = mapped_column(String(20), default="queued")
     # When its ID was last put on the queue. Empty means it still has to be.
     enqueued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -72,6 +84,10 @@ class Submission(Base):
     attempts: Mapped[int] = mapped_column(default=0, server_default="0")
     verdict: Mapped[str | None] = mapped_column(String(50))
     failed_test: Mapped[int | None]
+    passed_tests: Mapped[int | None]
+    total_tests: Mapped[int | None]
+    # What the program printed for each example. Only filled in for samples_only.
+    sample_results: Mapped[list[dict] | None] = mapped_column(JSON(none_as_null=True))
     runtime_ms: Mapped[int | None]
     compile_error: Mapped[str | None] = mapped_column(Text)  # the compiler's message
     created_at: Mapped[datetime] = mapped_column(

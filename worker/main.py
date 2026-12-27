@@ -10,6 +10,7 @@ import socket
 import tempfile
 import threading
 import time
+from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -51,24 +52,35 @@ def judge_submission(submission_id: int) -> bool:
         language = LANGUAGES[submission.language]
         problem = submission.problem
         time_limit, memory_mb = problem.time_limit_ms / 1000, problem.memory_limit_mb
-        tests = [TestCase(test.input, test.expected_output) for test in problem.test_cases]
+        samples_only = submission.samples_only
+        tests = [
+            TestCase(test.input, test.expected_output)
+            for test in problem.test_cases
+            if test.is_sample or not samples_only
+        ]
+        submission.total_tests = len(tests)
         session.commit()
 
     with tempfile.TemporaryDirectory() as folder:
         solution = Path(folder) / "solution"
         solution.write_bytes(source_code.encode())
-        result = judge(solution, tests, time_limit, memory_mb, language)
+        # Someone trying the examples wants to see all of them, even after a mistake.
+        result = judge(solution, tests, time_limit, memory_mb, language, samples_only)
 
     if result.verdict == Verdict.SYSTEM_ERROR:
         logger.error("submission %s attempt %s: %s", submission_id, attempts, result.detail)
         if attempts < MAX_ATTEMPTS:
             return False
-    save_verdict(submission_id, result)
+    save_verdict(submission_id, result, show_output=samples_only)
     return True
 
 
-def save_verdict(submission_id: int, result: Judgement) -> bool:
-    """Store the verdict unless there already is one: the first to finish wins."""
+def save_verdict(submission_id: int, result: Judgement, show_output: bool = False) -> bool:
+    """Store the verdict unless there already is one: the first to finish wins.
+
+    Set `show_output` only when every test was an example. Otherwise a program
+    could print hidden test inputs, and its author would read them there.
+    """
     with SessionLocal() as session:
         saved = session.execute(
             update(Submission)
@@ -78,8 +90,13 @@ def save_verdict(submission_id: int, result: Judgement) -> bool:
                 verdict=result.verdict.value,
                 failed_test=result.failed_test,
                 runtime_ms=result.runtime_ms,
-                # Never save other details: a program could print hidden test
-                # inputs to stderr, and its author would read them there.
+                # Our own failure says nothing about the code, so it gets no score.
+                passed_tests=(
+                    None if result.verdict == Verdict.SYSTEM_ERROR else result.passed
+                ),
+                sample_results=(
+                    [asdict(test) for test in result.results] if show_output else None
+                ),
                 compile_error=(
                     result.detail if result.verdict == Verdict.COMPILATION_ERROR else None
                 ),

@@ -14,7 +14,7 @@ from sqlalchemy import select
 from api import queue
 from api.models import Problem, Submission, User
 from judge import sandbox
-from judge.verdict import Judgement, Verdict
+from judge.verdict import Judgement, TestResult, Verdict
 from languages import LANGUAGES
 from worker import main as worker
 
@@ -60,6 +60,7 @@ def test_real_submission_gets_its_verdict(sessions, redis, no_containers_left_be
     assert worker.work_once(redis, "a")
     saved = load(sessions, submission_id)
     assert (saved.status, saved.verdict, saved.attempts) == ("done", "Accepted", 1)
+    assert (saved.passed_tests, saved.total_tests, saved.sample_results) == (3, 3, None)
     assert saved.finished_at is not None
     assert waiting(redis) == 0
     assert not worker.work_once(redis, "a")
@@ -68,7 +69,7 @@ def test_real_submission_gets_its_verdict(sessions, redis, no_containers_left_be
 def test_problem_limits_reach_the_judge(sessions, redis, monkeypatch):
     seen = []
 
-    def spy(solution, tests, time_limit, memory_mb, language):
+    def spy(solution, tests, time_limit, memory_mb, language, run_all):
         seen.append((len(tests), time_limit, memory_mb, language.name))
         return ACCEPTED
 
@@ -76,6 +77,31 @@ def test_problem_limits_reach_the_judge(sessions, redis, monkeypatch):
     queue.enqueue(redis, add_submission(sessions))
     worker.work_once(redis, "a")
     assert seen == [(3, 2.0, 256, "Python 3")]
+
+
+def test_trying_the_examples_shows_what_was_printed(sessions, redis, no_containers_left_behind):
+    code = "import sys; print(4); print('my note', file=sys.stderr)"
+    submission_id = add_submission(sessions, code, samples_only=True)
+    queue.enqueue(redis, submission_id)
+    worker.work_once(redis, "a")
+    saved = load(sessions, submission_id)
+    assert (saved.passed_tests, saved.total_tests) == (0, 1)  # sum has 1 example, 3 tests
+    [result] = saved.sample_results
+    assert (result["verdict"], result["output"], result["error"]) == (
+        "Wrong Answer", "4\n", "my note\n"
+    )
+
+
+def test_the_score_never_comes_with_hidden_output(sessions, redis, monkeypatch):
+    passed = TestResult(Verdict.ACCEPTED, "hidden", "hidden", 5)
+    failed = TestResult(Verdict.WRONG_ANSWER, "hidden", "hidden", 5)
+    judged = Judgement(Verdict.WRONG_ANSWER, 3, 5, results=[passed, passed, failed])
+    monkeypatch.setattr(worker, "judge", lambda *_: judged)
+    submission_id = add_submission(sessions)
+    queue.enqueue(redis, submission_id)
+    worker.work_once(redis, "a")
+    saved = load(sessions, submission_id)
+    assert (saved.passed_tests, saved.total_tests, saved.sample_results) == (2, 3, None)
 
 
 def test_only_compiler_messages_are_saved(sessions, redis, monkeypatch):
@@ -116,7 +142,10 @@ def test_two_workers_share_the_load(sessions, redis, monkeypatch):
 
 def test_killed_worker_is_replaced(sessions, redis, monkeypatch, no_containers_left_behind):
     """Kill a real worker process in the middle of a job."""
-    submission_id = add_submission(sessions, "import time; time.sleep(1.5); print(5)")
+    # Like the API does. Without it, a slow start makes the sweeper queue it again.
+    queued = datetime.now(timezone.utc)
+    code = "import time; time.sleep(1.5); print(5)"
+    submission_id = add_submission(sessions, code, enqueued_at=queued)
     queue.enqueue(redis, submission_id)
     url = sessions.kw["bind"].url.render_as_string(hide_password=False)
     victim = subprocess.Popen(

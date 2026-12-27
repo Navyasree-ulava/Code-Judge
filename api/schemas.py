@@ -78,6 +78,7 @@ class SubmissionCreate(BaseModel):
     problem_slug: str
     language: str
     source_code: str
+    samples_only: bool = False  # try the examples without submitting
 
     @field_validator("language")
     @classmethod
@@ -108,11 +109,22 @@ class SubmissionSummary(FromTable):
     status: str
     verdict: str | None
     runtime_ms: int | None
+    passed_tests: int | None
+    total_tests: int | None
     created_at: datetime
+
+
+class SampleResult(BaseModel):
+    verdict: str
+    output: str
+    error: str
+    runtime_ms: int
 
 
 class SubmissionResult(SubmissionSummary):
     source_code: str
+    samples_only: bool
+    sample_results: list[SampleResult] | None
     failed_test: int | None
     compile_error: str | None
     finished_at: datetime | None

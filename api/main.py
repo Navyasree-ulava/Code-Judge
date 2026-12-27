@@ -34,8 +34,12 @@ from api.security import create_token, hash_password, password_matches, read_tok
 from languages import LANGUAGES
 
 SUBMISSIONS_PER_MINUTE = 10
+SAMPLE_RUNS_PER_MINUTE = 20
 AUTH_ATTEMPTS_PER_MINUTE = 20
 HISTORY_PAGE_SIZE = 50
+
+# Trying the examples is not submitting, so history, points and counts skip it.
+REALLY_SUBMITTED = Submission.samples_only.is_(False)
 
 app = FastAPI(title="Code Judge")
 bearer = HTTPBearer(auto_error=False)  # reads "Authorization: Bearer <token>"
@@ -92,7 +96,7 @@ def limit_auth_attempts(request: Request, redis: Queue) -> None:
         raise too_many_requests()
 
 
-def limit_submissions(session: Session, user: User) -> None:
+def limit_submissions(session: Session, user: User, samples_only: bool) -> None:
     """Counted in PostgreSQL, so the limit holds even while Redis is down."""
     # Lock the user's row, so requests sent together are counted one by one.
     session.get(User, user.id, with_for_update=True, populate_existing=True)
@@ -101,10 +105,11 @@ def limit_submissions(session: Session, user: User) -> None:
         .select_from(Submission)
         .where(
             Submission.user_id == user.id,
+            Submission.samples_only == samples_only,  # each kind has its own limit
             Submission.created_at > datetime.now(timezone.utc) - timedelta(minutes=1),
         )
     )
-    if recent >= SUBMISSIONS_PER_MINUTE:
+    if recent >= (SAMPLE_RUNS_PER_MINUTE if samples_only else SUBMISSIONS_PER_MINUTE):
         raise too_many_requests()
 
 
@@ -152,7 +157,9 @@ def solved_problem_ids(session: Session, user: User) -> set[int]:
     return set(
         session.scalars(
             select(Submission.problem_id).where(
-                Submission.user_id == user.id, Submission.verdict == "Accepted"
+                Submission.user_id == user.id,
+                Submission.verdict == "Accepted",
+                REALLY_SUBMITTED,
             )
         )
     )
@@ -164,7 +171,11 @@ def list_problems(session: DatabaseSession, user: Visitor) -> list[ProblemListIt
     if user is not None:
         solved = solved_problem_ids(session, user)
         tried = set(
-            session.scalars(select(Submission.problem_id).where(Submission.user_id == user.id))
+            session.scalars(
+                select(Submission.problem_id).where(
+                    Submission.user_id == user.id, REALLY_SUBMITTED
+                )
+            )
         )
     # For each problem, how many submissions were judged and how many were right.
     counts = {
@@ -175,7 +186,11 @@ def list_problems(session: DatabaseSession, user: Visitor) -> list[ProblemListIt
                 func.count(),
                 func.count().filter(Submission.verdict == "Accepted"),
             )
-            .where(Submission.status == "done", Submission.verdict != "System Error")
+            .where(
+                Submission.status == "done",
+                Submission.verdict != "System Error",
+                REALLY_SUBMITTED,
+            )
             .group_by(Submission.problem_id)
         )
     }
@@ -223,12 +238,13 @@ def create_submission(
     body: SubmissionCreate, session: DatabaseSession, queue: Queue, user: CurrentUser
 ):
     problem = find_problem(session, body.problem_slug)
-    limit_submissions(session, user)
+    limit_submissions(session, user, body.samples_only)
     submission = Submission(
         user_id=user.id,
         problem=problem,
         language=body.language,
         source_code=body.source_code,
+        samples_only=body.samples_only,
     )
     session.add(submission)
     session.commit()  # saved before queueing, so it is never lost
@@ -252,7 +268,7 @@ def list_submissions(
     """My newest submissions. For the next page, pass the last ID as `before`."""
     query = (
         select(Submission)
-        .where(Submission.user_id == user.id)
+        .where(Submission.user_id == user.id, REALLY_SUBMITTED)
         .options(joinedload(Submission.problem))
         .order_by(Submission.id.desc())
         .limit(HISTORY_PAGE_SIZE)
@@ -287,7 +303,7 @@ def get_profile(
     problems = session.scalars(select(Problem)).all()
     submissions, accepted = session.execute(
         select(func.count(), func.count().filter(Submission.verdict == "Accepted")).where(
-            Submission.user_id == user.id
+            Submission.user_id == user.id, REALLY_SUBMITTED
         )
     ).one()
     day = func.date(func.timezone("UTC", Submission.created_at) + offset)
@@ -295,7 +311,11 @@ def get_profile(
         ActiveDay(day=active_day, submissions=count)
         for active_day, count in session.execute(
             select(day, func.count())
-            .where(Submission.user_id == user.id, day > today - timedelta(days=371))
+            .where(
+                Submission.user_id == user.id,
+                REALLY_SUBMITTED,
+                day > today - timedelta(days=371),
+            )
             .group_by(day)
             .order_by(day)
         )

@@ -322,6 +322,33 @@ def test_submission_limit_is_per_user_even_when_sent_together(visitor, monkeypat
     assert submit(other).status_code == 201
 
 
+def test_trying_the_examples_counts_for_nothing(client, sessions, monkeypatch):
+    before = client.get("/problems").json()
+    created = submit(client, samples_only=True).json()["id"]
+    with sessions() as session:
+        run = session.get(Submission, created)
+        run.status, run.verdict = "done", "Accepted"
+        run.sample_results = [
+            {"verdict": "Accepted", "output": "5\n", "error": "", "runtime_ms": 9}
+        ]
+        session.commit()
+
+    result = client.get(f"/submissions/{created}").json()
+    assert result["samples_only"] and result["sample_results"][0]["output"] == "5\n"
+    assert client.get("/problems").json() == before  # not solved, not attempted, not counted
+    assert client.get("/submissions").json() == []
+    profile = client.get("/profile").json()
+    assert (profile["points"], profile["submissions"], profile["accepted"]) == (0, 0, 0)
+    assert (profile["streak"], profile["active_days"]) == (0, [])
+
+    # It has a limit of its own, and does not use up the one for submitting.
+    monkeypatch.setattr(main, "SUBMISSIONS_PER_MINUTE", 1)
+    monkeypatch.setattr(main, "SAMPLE_RUNS_PER_MINUTE", 2)
+    codes = [submit(client, samples_only=True).status_code for _ in range(2)]
+    assert codes == [201, 429]
+    assert submit(client).status_code == 201
+
+
 def test_password_guessing_is_limited(visitor, redis, monkeypatch):
     redis.delete("auth-attempts:testclient")
     monkeypatch.setattr(main, "AUTH_ATTEMPTS_PER_MINUTE", 3)

@@ -1,6 +1,7 @@
 """Run one untrusted Python file inside a fresh, locked-down Docker container."""
 
 import json
+import math
 import subprocess
 import threading
 import time
@@ -11,9 +12,13 @@ from pathlib import Path
 
 IMAGE = "python:3.12-slim"
 LABEL = "code-judge"
+KILLED = 137  # exit code of a program that was force-killed
 NEVER_STARTED = "0001-01-01T00:00:00Z"  # Docker's placeholder for "no start time"
 
-TIME_LIMIT_SECONDS = 2.0  # for the user's program, unless the problem says otherwise
+TIME_LIMIT_SECONDS = 2.0  # of CPU time, unless the problem says otherwise
+# CPU time only counts while the program computes, so a busy machine is not the
+# user's problem. The clock limit is for programs that wait or sleep forever.
+CLOCK_LIMIT_FACTOR = 3
 MEMORY_LIMIT_MB = 256  # the same
 STARTUP_LIMIT_SECONDS = 30.0  # for Docker to get the container running
 OUTPUT_LIMIT_BYTES = 1024 * 1024  # stdout and stderr together
@@ -54,7 +59,7 @@ class OutputCollector:
             # Past the limit we keep reading but throw the data away.
 
 
-def create_command(name: str, solution: Path, memory_mb: int) -> list[str]:
+def create_command(name: str, solution: Path, time_limit: float, memory_mb: int) -> list[str]:
     return [
         "create",
         "--name", name,
@@ -66,6 +71,8 @@ def create_command(name: str, solution: Path, memory_mb: int) -> list[str]:
         "--memory", f"{memory_mb}m",
         "--memory-swap", f"{memory_mb}m",  # memory + swap total, so equal means no swap
         "--cpus", "1",
+        # Linux kills the program itself after this much CPU time (whole seconds).
+        "--ulimit", f"cpu={math.ceil(time_limit)}",
         "--pids-limit", "64",
         # Isolation: what it can see and touch
         "--network", "none",
@@ -93,7 +100,7 @@ def run_in_sandbox(
     name = f"{LABEL}-{uuid.uuid4().hex}"
     process = None
     try:
-        created = docker(*create_command(name, solution, memory_mb))
+        created = docker(*create_command(name, solution, time_limit, memory_mb))
         if created.returncode != 0:
             raise SandboxError(f"container was not created: {error_text(created)}")
 
@@ -116,7 +123,8 @@ def run_in_sandbox(
         for thread in [*readers, writer]:
             thread.start()
 
-        killed_for_time = watch(name, process, output, time_limit)
+        clock_limit = time_limit * CLOCK_LIMIT_FACTOR
+        killed_for_time = watch(name, process, output, clock_limit)
         for reader in readers:
             reader.join(DOCKER_COMMAND_SECONDS)
             if reader.is_alive():
@@ -129,12 +137,16 @@ def run_in_sandbox(
             # Our docker command died early, so we do not know how the program did.
             raise SandboxError(f"container did not finish: {state['Status']}")
         runtime = runtime_seconds(state)
+        # The CPU limit shows up as a forced kill that is not about memory.
+        out_of_cpu_time = (
+            state["ExitCode"] == KILLED and not state["OOMKilled"] and runtime >= time_limit
+        )
         return RunResult(
             stdout=stdout.decode(errors="replace"),
             stderr=stderr.decode(errors="replace"),
             exit_code=state["ExitCode"],
             runtime_ms=round(runtime * 1000),
-            timed_out=killed_for_time or runtime > time_limit,
+            timed_out=killed_for_time or out_of_cpu_time or runtime > clock_limit,
             oom_killed=state["OOMKilled"],
             output_exceeded=output.exceeded.is_set(),
         )
@@ -145,7 +157,7 @@ def run_in_sandbox(
         remove_container(name)
 
 
-def watch(name: str, process, output: OutputCollector, time_limit: float) -> bool:
+def watch(name: str, process, output: OutputCollector, clock_limit: float) -> bool:
     """Wait for the program to end, killing it if it breaks a limit.
 
     Returns True if we killed it for running too long.
@@ -160,7 +172,7 @@ def watch(name: str, process, output: OutputCollector, time_limit: float) -> boo
                 started = time.monotonic()
             elif now - launched > STARTUP_LIMIT_SECONDS:
                 raise SandboxError("container took too long to start")
-        timed_out = started is not None and now - started > time_limit
+        timed_out = started is not None and now - started > clock_limit
         if timed_out or output.exceeded.is_set():
             docker("kill", name)  # harmless if it has just finished by itself
             break

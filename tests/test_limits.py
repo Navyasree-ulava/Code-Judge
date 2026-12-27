@@ -14,6 +14,20 @@ def test_infinite_loop_is_stopped(solution_file):
     assert result.runtime_ms >= 2000
 
 
+def test_sleeping_forever_is_stopped(solution_file):
+    result = run_in_sandbox(solution_file("import time; time.sleep(60)"), "", time_limit=1)
+    assert decide(result, "") == Verdict.TIME_LIMIT
+    assert result.runtime_ms >= 3000
+
+
+def test_only_computing_uses_up_the_time_limit(solution_file):
+    # Being slow without computing is what happens to everyone on a busy machine.
+    code = "import time; time.sleep(1.5); print('ok')"
+    result = run_in_sandbox(solution_file(code), "", time_limit=1)
+    assert decide(result, "ok") == Verdict.ACCEPTED
+    assert result.runtime_ms > 1000
+
+
 def test_memory_hog_is_not_mistaken_for_a_timeout(solution_file):
     result = run_in_sandbox(solution_file("x = bytearray(10**9)"), "")
     assert result.exit_code == 137  # same code as the infinite loop

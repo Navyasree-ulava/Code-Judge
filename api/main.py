@@ -1,10 +1,10 @@
 """The web API. Start it with: uvicorn api.main:app"""
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis import Redis, RedisError
 from sqlalchemy import func, select
@@ -12,12 +12,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from api.database import get_session
-from api.models import Problem, Submission, User
+from api.models import POINTS, Problem, Submission, User
 from api.queue import connect, enqueue
 from api.schemas import (
+    ActiveDay,
     Credentials,
+    LanguageInfo,
+    LevelProgress,
     ProblemDetail,
     ProblemListItem,
+    Profile,
     SampleTest,
     SubmissionCreate,
     SubmissionCreated,
@@ -27,6 +31,7 @@ from api.schemas import (
     UserInfo,
 )
 from api.security import create_token, hash_password, password_matches, read_token
+from languages import LANGUAGES
 
 SUBMISSIONS_PER_MINUTE = 10
 AUTH_ATTEMPTS_PER_MINUTE = 20
@@ -135,30 +140,65 @@ def find_problem(session: Session, slug: str) -> Problem:
     return problem
 
 
+@app.get("/languages")
+def list_languages() -> list[LanguageInfo]:
+    return [
+        LanguageInfo(id=id, name=language.name, editor=language.editor, starter=language.starter)
+        for id, language in LANGUAGES.items()
+    ]
+
+
+def solved_problem_ids(session: Session, user: User) -> set[int]:
+    return set(
+        session.scalars(
+            select(Submission.problem_id).where(
+                Submission.user_id == user.id, Submission.verdict == "Accepted"
+            )
+        )
+    )
+
+
 @app.get("/problems")
 def list_problems(session: DatabaseSession, user: Visitor) -> list[ProblemListItem]:
-    solved, attempted = set(), set()
+    solved, tried = set(), set()
     if user is not None:
-        tried = session.execute(
-            select(Submission.problem_id, Submission.verdict)
-            .where(Submission.user_id == user.id)
-            .distinct()
+        solved = solved_problem_ids(session, user)
+        tried = set(
+            session.scalars(select(Submission.problem_id).where(Submission.user_id == user.id))
         )
-        for problem_id, verdict in tried:
-            (solved if verdict == "Accepted" else attempted).add(problem_id)
-    return [
-        ProblemListItem(
-            slug=problem.slug,
-            title=problem.title,
-            difficulty=problem.difficulty,
-            progress=(
-                "solved" if problem.id in solved
-                else "attempted" if problem.id in attempted
-                else None
-            ),
+    # For each problem, how many submissions were judged and how many were right.
+    counts = {
+        problem_id: (total, accepted)
+        for problem_id, total, accepted in session.execute(
+            select(
+                Submission.problem_id,
+                func.count(),
+                func.count().filter(Submission.verdict == "Accepted"),
+            )
+            .where(Submission.status == "done", Submission.verdict != "System Error")
+            .group_by(Submission.problem_id)
         )
-        for problem in session.scalars(select(Problem).order_by(Problem.id))
-    ]
+    }
+
+    items = []
+    for problem in session.scalars(select(Problem)):
+        total, accepted = counts.get(problem.id, (0, 0))
+        items.append(
+            ProblemListItem(
+                slug=problem.slug,
+                title=problem.title,
+                difficulty=problem.difficulty,
+                points=problem.points,
+                progress=(
+                    "solved" if problem.id in solved
+                    else "attempted" if problem.id in tried
+                    else None
+                ),
+                submissions=total,
+                accepted_percent=round(100 * accepted / total) if total else None,
+            )
+        )
+    return sorted(items, key=lambda item: (item.points, item.title))  # easy ones first
 
 
 @app.get("/problems/{slug}")
@@ -168,6 +208,7 @@ def get_problem(slug: str, session: DatabaseSession) -> ProblemDetail:
         slug=problem.slug,
         title=problem.title,
         difficulty=problem.difficulty,
+        points=problem.points,
         statement=problem.statement,
         time_limit_ms=problem.time_limit_ms,
         memory_limit_mb=problem.memory_limit_mb,
@@ -230,3 +271,59 @@ def get_submission(submission_id: int, session: DatabaseSession, user: CurrentUs
     if submission is None or submission.user_id != user.id:
         raise HTTPException(404, "Submission not found")
     return submission
+
+
+@app.get("/profile")
+def get_profile(
+    session: DatabaseSession,
+    user: CurrentUser,
+    # The browser's time zone, so that "today" is the user's day and not London's.
+    utc_offset: Annotated[int, Query(ge=-14 * 60, le=14 * 60)] = 0,
+) -> Profile:
+    offset = timedelta(minutes=utc_offset)
+    today = (datetime.now(timezone.utc) + offset).date()
+
+    solved = solved_problem_ids(session, user)
+    problems = session.scalars(select(Problem)).all()
+    submissions, accepted = session.execute(
+        select(func.count(), func.count().filter(Submission.verdict == "Accepted")).where(
+            Submission.user_id == user.id
+        )
+    ).one()
+    day = func.date(func.timezone("UTC", Submission.created_at) + offset)
+    active_days = [
+        ActiveDay(day=active_day, submissions=count)
+        for active_day, count in session.execute(
+            select(day, func.count())
+            .where(Submission.user_id == user.id, day > today - timedelta(days=371))
+            .group_by(day)
+            .order_by(day)
+        )
+    ]
+    return Profile(
+        email=user.email,
+        points=sum(problem.points for problem in problems if problem.id in solved),
+        levels=[
+            LevelProgress(
+                level=level,
+                solved=sum(p.difficulty == level and p.id in solved for p in problems),
+                total=sum(p.difficulty == level for p in problems),
+            )
+            for level in POINTS
+        ],
+        submissions=submissions,
+        accepted=accepted,
+        streak=count_streak({active.day for active in active_days}, today),
+        today=today,
+        active_days=active_days,
+    )
+
+
+def count_streak(days: set[date], today: date) -> int:
+    """Days in a row. Today is not over, so an empty today does not end a streak."""
+    day = today if today in days else today - timedelta(days=1)
+    streak = 0
+    while day in days:
+        streak += 1
+        day -= timedelta(days=1)
+    return streak

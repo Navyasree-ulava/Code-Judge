@@ -7,6 +7,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from api.database import Base
 
+POINTS = {"easy": 10, "medium": 20, "hard": 40}  # for solving a problem
+
 
 class User(Base):
     __tablename__ = "users"
@@ -33,6 +35,10 @@ class Problem(Base):
     test_cases: Mapped[list["TestCase"]] = relationship(
         order_by="TestCase.position", cascade="all, delete-orphan"
     )
+
+    @property
+    def points(self) -> int:
+        return POINTS[self.difficulty]
 
 
 class TestCase(Base):
@@ -67,6 +73,7 @@ class Submission(Base):
     verdict: Mapped[str | None] = mapped_column(String(50))
     failed_test: Mapped[int | None]
     runtime_ms: Mapped[int | None]
+    compile_error: Mapped[str | None] = mapped_column(Text)  # the compiler's message
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

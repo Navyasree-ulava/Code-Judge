@@ -5,10 +5,12 @@ just because a table has a column for them.
 """
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from languages import LANGUAGES
 
 MAX_SOURCE_BYTES = 64 * 1024
 
@@ -40,14 +42,24 @@ class Token(BaseModel):
     token_type: str = "bearer"
 
 
+class LanguageInfo(FromTable):
+    id: str
+    name: str
+    editor: str
+    starter: str
+
+
 class ProblemSummary(FromTable):
     slug: str
     title: str
     difficulty: str
+    points: int
 
 
 class ProblemListItem(ProblemSummary):
     progress: Literal["solved", "attempted"] | None  # None also when not logged in
+    submissions: int  # by everyone
+    accepted_percent: int | None  # None when there are no submissions
 
 
 class SampleTest(FromTable):
@@ -64,8 +76,15 @@ class ProblemDetail(ProblemSummary):
 
 class SubmissionCreate(BaseModel):
     problem_slug: str
-    language: Literal["python"]
+    language: str
     source_code: str
+
+    @field_validator("language")
+    @classmethod
+    def check_language(cls, language: str) -> str:
+        if language not in LANGUAGES:
+            raise ValueError("this language is not supported")
+        return language
 
     @field_validator("source_code")
     @classmethod
@@ -95,4 +114,27 @@ class SubmissionSummary(FromTable):
 class SubmissionResult(SubmissionSummary):
     source_code: str
     failed_test: int | None
+    compile_error: str | None
     finished_at: datetime | None
+
+
+class LevelProgress(BaseModel):
+    level: str
+    solved: int
+    total: int
+
+
+class ActiveDay(BaseModel):
+    day: date
+    submissions: int
+
+
+class Profile(BaseModel):
+    email: str
+    points: int
+    levels: list[LevelProgress]
+    submissions: int
+    accepted: int
+    streak: int  # days in a row, up to today or yesterday
+    today: date
+    active_days: list[ActiveDay]  # in the last year, oldest first

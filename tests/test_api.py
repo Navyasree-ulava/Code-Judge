@@ -4,7 +4,7 @@ import subprocess
 import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import jwt
 import pytest
@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 
 from api import main, queue, security
 from api.database import get_session
-from api.main import app, get_queue
+from api.main import app, count_streak, get_queue
 from api.models import Problem, Submission, TestCase, User
 from api.schemas import MAX_SOURCE_BYTES
 from api.security import create_token, password_matches
@@ -88,24 +88,93 @@ def test_api_does_not_load_the_sandbox():
 
 def test_problem_list(client):
     assert client.get("/problems").json() == [
-        {"slug": "sum", "title": "Sum", "difficulty": "easy", "progress": None}
+        {"slug": "sum", "title": "Sum", "difficulty": "easy", "points": 10,
+         "progress": None, "submissions": 0, "accepted_percent": None}
     ]
+
+
+def finish(client, sessions, verdict, **changes):
+    """Submit, and pretend that a worker judged it."""
+    submission_id = submit(client).json()["id"]
+    with sessions() as session:
+        submission = session.get(Submission, submission_id)
+        submission.status, submission.verdict = "done", verdict
+        for name, value in changes.items():
+            setattr(submission, name, value)
+        session.commit()
+    return submission_id
+
+
+def test_acceptance_ignores_our_own_errors(client, sessions):
+    def shown():
+        problem = client.get("/problems").json()[0]
+        return problem["submissions"], problem["accepted_percent"]
+
+    with sessions() as session:
+        session.query(Submission).delete()
+        session.commit()
+    submit(client)  # still queued, so it does not count yet
+    finish(client, sessions, "System Error")
+    assert shown() == (0, None)
+    for verdict in ("Accepted", "Wrong Answer", "Accepted"):
+        finish(client, sessions, verdict)
+    assert shown() == (3, 67)
+
+
+def test_profile_counts_only_my_work(visitor, sessions):
+    alice, bob = log_in_new_user(visitor), log_in_new_user(visitor)
+    now = datetime.now(timezone.utc)
+    finish(alice, sessions, "Accepted")
+    finish(alice, sessions, "Accepted")  # points are given once per problem
+    finish(alice, sessions, "Wrong Answer", created_at=now - timedelta(days=1))
+    finish(alice, sessions, "Wrong Answer", created_at=now - timedelta(days=3))
+
+    profile = alice.get("/profile").json()
+    assert (profile["points"], profile["submissions"], profile["accepted"]) == (10, 4, 2)
+    assert profile["levels"][0] == {"level": "easy", "solved": 1, "total": 1}
+    assert profile["streak"] == 2
+    assert [day["submissions"] for day in profile["active_days"]] == [1, 1, 2]
+    assert bob.get("/profile").json()["points"] == 0
+    assert visitor.get("/profile").status_code == 401
+
+
+def test_days_follow_the_users_clock(client, sessions):
+    # 20:00 in London is already the next day in India, 5.5 hours ahead.
+    created = datetime.now(timezone.utc).replace(hour=20, minute=0) - timedelta(days=5)
+    finish(client, sessions, "Accepted", created_at=created)
+    days = [
+        client.get("/profile", params={"utc_offset": offset}).json()["active_days"][0]["day"]
+        for offset in (0, 330)
+    ]
+    assert days == [str(created.date()), str(created.date() + timedelta(days=1))]
+
+
+@pytest.mark.parametrize(
+    "days_ago, streak", [([], 0), ([0], 1), ([1, 2], 2), ([0, 1, 3], 2), ([2, 3], 0)]
+)
+def test_streak(days_ago, streak):
+    today = date(2026, 3, 1)
+    assert count_streak({today - timedelta(days=n) for n in days_ago}, today) == streak
+
+
+def test_languages_can_all_be_submitted(client):
+    languages = client.get("/languages").json()
+    assert [language["id"] for language in languages] == ["python", "cpp"]
+    for language in languages:
+        created = submit(client, language=language["id"], source_code=language["starter"])
+        assert created.status_code == 201
 
 
 def test_problem_list_shows_only_my_progress(visitor, sessions):
     alice, bob = log_in_new_user(visitor), log_in_new_user(visitor)
 
-    def finish(verdict):
-        submission_id = submit(alice).json()["id"]
-        with sessions() as session:
-            submission = session.get(Submission, submission_id)
-            submission.status, submission.verdict = "done", verdict
-            session.commit()
+    def progress_after(verdict):
+        finish(alice, sessions, verdict)
         return alice.get("/problems").json()[0]["progress"]
 
-    assert finish("Wrong Answer") == "attempted"
-    assert finish("Accepted") == "solved"
-    assert finish("Wrong Answer") == "solved"  # a later mistake does not undo it
+    assert progress_after("Wrong Answer") == "attempted"
+    assert progress_after("Accepted") == "solved"
+    assert progress_after("Wrong Answer") == "solved"  # a later mistake does not undo it
     assert bob.get("/problems").json()[0]["progress"] is None
     assert visitor.get("/problems").json()[0]["progress"] is None
 

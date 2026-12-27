@@ -77,3 +77,7 @@ class Submission(Base):
     @property
     def problem_slug(self) -> str:
         return self.problem.slug
+
+    @property
+    def problem_title(self) -> str:
+        return self.problem.title

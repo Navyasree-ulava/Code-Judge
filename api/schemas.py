@@ -84,6 +84,7 @@ class SubmissionCreated(FromTable):
 class SubmissionSummary(FromTable):
     id: int
     problem_slug: str
+    problem_title: str
     language: str
     status: str
     verdict: str | None

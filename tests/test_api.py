@@ -239,7 +239,7 @@ def test_history_is_newest_first_and_in_pages(client, monkeypatch):
     ids = [submit(client).json()["id"] for _ in range(3)]
     first = client.get("/submissions").json()
     assert [s["id"] for s in first] == [ids[2], ids[1]]
-    assert first[0]["problem_slug"] == "sum"
+    assert (first[0]["problem_slug"], first[0]["problem_title"]) == ("sum", "Sum")
     second = client.get("/submissions", params={"before": ids[1]}).json()
     assert [s["id"] for s in second] == [ids[0]]
 

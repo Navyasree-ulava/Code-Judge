@@ -3,13 +3,14 @@ import Markdown from "react-markdown";
 import { useNavigate, useParams } from "react-router";
 import { api, ApiError, type Problem, type Submission } from "../api";
 import { useAuth } from "../auth";
+import { readDraft, readLanguage, saveDraft, saveLanguage } from "../drafts";
 import { Editor } from "../Editor";
+import { useLanguages } from "../languages";
 import { Difficulty } from "../ProblemTable";
 import { SubmissionTable } from "../SubmissionTable";
 import { useLoad } from "../useLoad";
 import { VerdictBadge, verdictHelp } from "../verdict";
 
-const STARTER = "# Read the input with input() and print your answer.\n";
 const POLL_MS = 700;
 
 export default function ProblemPage() {
@@ -22,8 +23,14 @@ function ProblemView({ slug }: { slug: string }) {
   const navigate = useNavigate();
   const { data: problem, error: loadError } = useLoad((signal) => api.problem(slug, signal), slug);
 
-  const draftKey = `code-judge-draft-${slug}`;
-  const [code, setCode] = useState(() => localStorage.getItem(draftKey) ?? STARTER);
+  const languages = useLanguages();
+  const [chosen, setChosen] = useState(readLanguage);
+  const language = languages?.find(({ id }) => id === chosen) ?? languages?.[0];
+  // Code typed on this page, per language. Until then, the saved draft or the starter.
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const code = language
+    ? (typed[language.id] ?? readDraft(slug, language.id) ?? language.starter)
+    : "";
   const [submissionId, setSubmissionId] = useState<number | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [error, setError] = useState("");
@@ -59,12 +66,13 @@ function ProblemView({ slug }: { slug: string }) {
   }, [submissionId]);
 
   async function submit() {
+    if (!language) return;
     if (!loggedIn) return navigate("/login", { state: { from: `/problems/${slug}` } });
     setError("");
     setSubmission(null);
     setSubmissionId(null);
     try {
-      setSubmissionId((await api.submit(slug, code)).id);
+      setSubmissionId((await api.submit(slug, language.id, code)).id);
     } catch (reason) {
       if ((reason as ApiError).status === 401) logOut();
       setError((reason as ApiError).message);
@@ -106,15 +114,37 @@ function ProblemView({ slug }: { slug: string }) {
       <section className="panel" aria-label="Your solution">
         <div className="panel-bar">
           <span className="panel-name">Code</span>
-          <span className="language">Python 3</span>
+          <select
+            aria-label="Language"
+            value={language?.id ?? ""}
+            onChange={(event) => {
+              setChosen(event.target.value);
+              saveLanguage(event.target.value);
+            }}
+          >
+            {languages?.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
         </div>
-        <Editor
-          value={code}
-          onChange={(value) => {
-            setCode(value);
-            localStorage.setItem(draftKey, value);
-          }}
-        />
+        {language ? (
+          <Editor
+            key={language.id} // so that undo never brings back the other language's code
+            value={code}
+            language={language.editor}
+            onChange={(value) => {
+              setTyped((all) => ({ ...all, [language.id]: value }));
+              saveDraft(slug, language.id, value);
+            }}
+          />
+        ) : (
+          <div className="editor panel-body muted">Loading editor…</div>
+        )}
+        {submission?.compile_error && (
+          <pre className="compile-error">{submission.compile_error}</pre>
+        )}
         <div className="submit-bar">
           <div role="status" className="result">
             {submissionId !== null && (
@@ -129,7 +159,7 @@ function ProblemView({ slug }: { slug: string }) {
             )}
             {error && <span className="error">{error}</span>}
           </div>
-          <button className="submit" onClick={submit} disabled={judging}>
+          <button className="submit" onClick={submit} disabled={judging || !language}>
             {loggedIn ? (judging ? "Judging…" : "Submit") : "Log in to submit"}
           </button>
         </div>
@@ -144,6 +174,7 @@ function Description({ problem }: { problem: Problem }) {
       <h1>{problem.title}</h1>
       <div className="facts">
         <Difficulty level={problem.difficulty} />
+        <span>{problem.points} points</span>
         <span>{problem.time_limit_ms / 1000} seconds</span>
         <span>{problem.memory_limit_mb} MB</span>
       </div>

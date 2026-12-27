@@ -4,10 +4,28 @@ export type ProblemSummary = {
   slug: string;
   title: string;
   difficulty: string;
+  points: number;
   progress: "solved" | "attempted" | null;
+  submissions: number;
+  accepted_percent: number | null;
 };
 
-export type Problem = Omit<ProblemSummary, "progress"> & {
+export type Language = { id: string; name: string; editor: string; starter: string };
+
+export type ActiveDay = { day: string; submissions: number };
+
+export type Profile = {
+  email: string;
+  points: number;
+  levels: { level: string; solved: number; total: number }[];
+  submissions: number;
+  accepted: number;
+  streak: number;
+  today: string;
+  active_days: ActiveDay[];
+};
+
+export type Problem = Omit<ProblemSummary, "progress" | "submissions" | "accepted_percent"> & {
   statement: string;
   time_limit_ms: number;
   memory_limit_mb: number;
@@ -28,6 +46,7 @@ export type SubmissionSummary = {
 export type Submission = SubmissionSummary & {
   source_code: string;
   failed_test: number | null;
+  compile_error: string | null;
   finished_at: string | null;
 };
 
@@ -86,8 +105,11 @@ export const api = {
   problems: (signal?: AbortSignal) => request<ProblemSummary[]>("/problems", undefined, signal),
   problem: (slug: string, signal?: AbortSignal) =>
     request<Problem>(`/problems/${encodeURIComponent(slug)}`, undefined, signal),
-  submit: (problem_slug: string, source_code: string) =>
-    request<{ id: number }>("/submissions", { problem_slug, language: "python", source_code }),
+  languages: (signal?: AbortSignal) => request<Language[]>("/languages", undefined, signal),
+  profile: (signal?: AbortSignal) =>
+    request<Profile>(`/profile?utc_offset=${-new Date().getTimezoneOffset()}`, undefined, signal),
+  submit: (problem_slug: string, language: string, source_code: string) =>
+    request<{ id: number }>("/submissions", { problem_slug, language, source_code }),
   submission: (id: number, signal?: AbortSignal) =>
     request<Submission>(`/submissions/${id}`, undefined, signal),
   problemSubmissions: (slug: string, signal?: AbortSignal) =>

@@ -4,6 +4,7 @@ const SHORT_HELP: Record<string, string> = {
   "Time Limit Exceeded": "Your program ran too long. Look for an endless loop or slow step.",
   "Memory Limit Exceeded": "Your program used too much memory.",
   "Output Limit Exceeded": "Your program printed too much.",
+  "Compilation Error": "Your code did not compile. The compiler says why.",
   "Runtime Error": "Your program crashed before finishing.",
   "System Error": "This one is our fault, not yours. Please submit again.",
 };

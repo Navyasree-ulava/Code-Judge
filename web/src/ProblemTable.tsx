@@ -19,6 +19,10 @@ export function ProblemTable({ problems }: { problems: ProblemSummary[] }) {
             )}
           </span>
           <Link to={`/problems/${problem.slug}`}>{problem.title}</Link>
+          <span className="acceptance" title={`${problem.submissions} submissions`}>
+            {problem.accepted_percent === null ? "–" : `${problem.accepted_percent}%`}
+            <span className="visually-hidden"> accepted</span>
+          </span>
           <Difficulty level={problem.difficulty} />
         </li>
       ))}

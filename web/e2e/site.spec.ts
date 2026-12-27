@@ -85,3 +85,35 @@ test("problems can be searched, and the theme is remembered", async ({ page }) =
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
+
+test("C++ mistakes are explained, and solving earns points", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Create an account" }).click();
+  await register(page);
+  await page.getByRole("link", { name: "Sum", exact: true }).click();
+  await writeCode(page, "print('python draft')");
+  await page.getByLabel("Language").selectOption("C++20");
+  await expect(page.locator(".view-lines")).toContainText("int main()");
+
+  const program = (end: string) =>
+    `#include <iostream>\nint main() { long a, b; std::cin >> a >> b; std::cout << a + b${end} }`;
+  await writeCode(page, program(""));
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Compilation Error");
+  await expect(page.locator(".compile-error")).toContainText("main.cpp:2");
+  await writeCode(page, program(";"));
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Accepted");
+
+  await page.getByLabel("Language").selectOption("Python 3"); // each language keeps its draft
+  await expect(page.locator(".view-lines")).toContainText("python draft");
+
+  await page.getByRole("link", { name: "Profile" }).click();
+  await expect(page.getByText("2 submissions")).toBeVisible();
+  await expect(page.locator(".facts-grid")).toContainText("Points10");
+  await page.getByRole("link", { name: "Accepted" }).click();
+  await expect(page.getByRole("heading", { name: "Sum" })).toBeVisible();
+  await expect(page.locator(".view-lines")).toContainText("std::cin");
+  await page.getByRole("button", { name: "Open in editor" }).click();
+  await expect(page.getByLabel("Language")).toHaveValue("cpp");
+});

@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import type { SubmissionSummary } from "./api";
+import { useLanguages } from "./languages";
 import { VerdictBadge } from "./verdict";
 
 const shortDate = (date: string) =>
@@ -13,6 +14,7 @@ const shortDate = (date: string) =>
 type Props = { items: SubmissionSummary[]; showProblem?: boolean };
 
 export function SubmissionTable({ items, showProblem = false }: Props) {
+  const languages = useLanguages();
   return (
     <div className="table-scroll">
       <table>
@@ -20,6 +22,7 @@ export function SubmissionTable({ items, showProblem = false }: Props) {
           <tr>
             <th>Result</th>
             {showProblem && <th>Problem</th>}
+            <th>Language</th>
             <th>Runtime</th>
             <th>Submitted</th>
           </tr>
@@ -28,13 +31,16 @@ export function SubmissionTable({ items, showProblem = false }: Props) {
           {items.map((item) => (
             <tr key={item.id}>
               <td>
-                <VerdictBadge status={item.status} verdict={item.verdict} />
+                <Link className="plain" to={`/submissions/${item.id}`}>
+                  <VerdictBadge status={item.status} verdict={item.verdict} />
+                </Link>
               </td>
               {showProblem && (
                 <td>
                   <Link to={`/problems/${item.problem_slug}`}>{item.problem_title}</Link>
                 </td>
               )}
+              <td>{languages?.find(({ id }) => id === item.language)?.name ?? item.language}</td>
               <td>{item.runtime_ms === null ? "–" : `${item.runtime_ms} ms`}</td>
               <td className="muted">
                 <time dateTime={item.created_at} title={new Date(item.created_at).toString()}>

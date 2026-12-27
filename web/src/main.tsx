@@ -7,15 +7,17 @@ import { AuthProvider, RequireLogin, useAuth } from "./auth";
 import { Landing } from "./landing/Landing";
 import { History } from "./pages/History";
 import { Login } from "./pages/Login";
+import { Profile } from "./pages/Profile";
 import { Problems } from "./pages/Problems";
 import { ThemeButton, ThemeProvider } from "./theme";
 import "./styles.css";
 
 // The code editor is large, so it is downloaded only when a problem is opened.
 const ProblemPage = lazy(() => import("./pages/ProblemPage"));
+const SubmissionPage = lazy(() => import("./pages/SubmissionPage"));
 
 function Header() {
-  const { loggedIn, logOut } = useAuth();
+  const { loggedIn } = useAuth();
   return (
     <header className="site-header">
       <Link to="/" className="brand">
@@ -29,9 +31,9 @@ function Header() {
       <div className="account">
         <ThemeButton />
         {loggedIn ? (
-          <button className="quiet" onClick={logOut}>
-            Log out
-          </button>
+          <NavLink className="button quiet" to="/profile">
+            Profile
+          </NavLink>
         ) : (
           <Link className="button quiet" to="/login">
             Log in
@@ -68,6 +70,22 @@ createRoot(document.getElementById("root")!).render(
               <Route path="login" element={<Login />} />
               <Route path="problems" element={<Problems />} />
               <Route path="problems/:slug" element={<ProblemPage />} />
+              <Route
+                path="profile"
+                element={
+                  <RequireLogin>
+                    <Profile />
+                  </RequireLogin>
+                }
+              />
+              <Route
+                path="submissions/:id"
+                element={
+                  <RequireLogin>
+                    <SubmissionPage />
+                  </RequireLogin>
+                }
+              />
               <Route
                 path="submissions"
                 element={

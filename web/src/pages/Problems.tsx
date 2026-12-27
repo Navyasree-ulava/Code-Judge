@@ -60,6 +60,11 @@ export function Problems() {
       {problems?.length === 0 && <p>No problems yet. Add them with the seed script.</p>}
       {shown && shown.length > 0 && (
         <div className="panel">
+          <div className="problem-head" aria-hidden="true">
+            <span>Title</span>
+            <span>Accepted</span>
+            <span>Difficulty</span>
+          </div>
           <ProblemTable problems={shown} />
         </div>
       )}

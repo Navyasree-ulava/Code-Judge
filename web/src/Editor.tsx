@@ -2,7 +2,7 @@ import MonacoEditor, { loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor/editor/editor.api";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import "monaco-editor/features/register.all";
-import "monaco-editor/languages/definitions/python/register";
+import "monaco-editor/languages/definitions/register.all";
 import { useTheme } from "./theme";
 
 // Use our own copy of the editor instead of downloading one from another site.
@@ -32,21 +32,27 @@ monaco.editor.defineTheme("judge-light", {
   colors: { "editor.background": "#ffffff", "editor.lineHighlightBackground": "#f3f5fa" },
 });
 
-type Props = { value: string; onChange: (value: string) => void };
+type Props = {
+  value: string;
+  language: string;
+  onChange?: (value: string) => void;
+  readOnly?: boolean;
+};
 
-export function Editor({ value, onChange }: Props) {
+export function Editor({ value, language, onChange, readOnly = false }: Props) {
   const { theme } = useTheme();
   return (
     <MonacoEditor
       className="editor"
-      language="python"
+      language={language}
       theme={`judge-${theme}`}
       value={value}
-      onChange={(text) => onChange(text ?? "")}
+      onChange={(text) => onChange?.(text ?? "")}
       loading="Loading editor…"
       options={{
-        ariaLabel: "Python code",
+        ariaLabel: "Code",
         automaticLayout: true,
+        readOnly,
         fontFamily: "'Martian Mono Variable', monospace",
         fontSize: 13,
         lineHeight: 1.7,

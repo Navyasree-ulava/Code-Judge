@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { api } from "../api";
+import { api, type ProblemSummary } from "../api";
 import { useAuth } from "../auth";
 import { ProblemTable } from "../ProblemTable";
 import { useTheme } from "../theme";
@@ -33,6 +33,13 @@ class HideOnError extends Component<{ children: ReactNode }> {
 }
 
 const VERDICTS = ["Accepted", "Wrong Answer", "Time Limit Exceeded", "Runtime Error"];
+
+/** A taste of every level rather than only the easiest problems. */
+const featured = (problems: ProblemSummary[]) => [
+  ...problems.filter(({ difficulty }) => difficulty === "easy").slice(0, 2),
+  ...problems.filter(({ difficulty }) => difficulty === "medium").slice(0, 1),
+  ...problems.filter(({ difficulty }) => difficulty === "hard").slice(0, 1),
+];
 
 export function Landing() {
   const { loggedIn } = useAuth();
@@ -84,7 +91,7 @@ export function Landing() {
           <p>Warm up with an easy one, then work your way up. We keep track of what you solve.</p>
           {problems && problems.length > 0 && (
             <div className="panel">
-              <ProblemTable problems={problems.slice(0, 4)} />
+              <ProblemTable problems={featured(problems)} />
               <Link className="panel-link" to="/problems">
                 See all problems
               </Link>
@@ -97,7 +104,7 @@ export function Landing() {
         <div className="copy">
           <h2>Just open it and code</h2>
           <p>
-            A proper code editor, with nothing to install. Your draft is saved as you type, so you
+            Python or C++, in a proper code editor with nothing to install. Your draft is saved as you type, so you
             can leave and come back to it.
           </p>
           <div className="panel sample-code">

@@ -123,7 +123,8 @@ button:disabled {
   background: none;
   color: var(--muted);
 }
-:is(.quiet, .icon-button):hover {
+:is(.quiet, .icon-button):hover,
+.quiet.active {
   color: var(--ink);
   background: var(--raised);
 }
@@ -260,6 +261,15 @@ input::placeholder {
   padding: 0 0.65rem;
   color: var(--muted);
 }
+.panel-bar select {
+  margin-left: auto;
+  font: inherit;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.2rem 0.5rem;
+}
 .panel-body {
   margin: 0;
   padding: 1.5rem;
@@ -280,7 +290,7 @@ input::placeholder {
 .problem-rows li {
   position: relative;
   display: grid;
-  grid-template-columns: 1.1rem 1fr auto;
+  grid-template-columns: 1.1rem 1fr 4.5rem 4.5rem;
   align-items: center;
   gap: 0.9rem;
   padding: 0.85rem 1.25rem;
@@ -307,6 +317,19 @@ input::placeholder {
 .problem-rows a:focus-visible::after {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+.problem-head {
+  display: grid;
+  grid-template-columns: 1fr 4.5rem 4.5rem;
+  gap: 0.9rem;
+  padding: 0.7rem 1.25rem 0.7rem 3.25rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.acceptance {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .progress.solved::before {
   content: "✓";
@@ -499,14 +522,26 @@ input::placeholder {
 .page-title {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 0 2rem;
+  gap: 0.75rem 2rem;
+  margin-bottom: 1.5rem;
+}
+.page-title h1 {
+  margin: 0;
+  overflow-wrap: anywhere; /* a long email address */
+}
+.page-title h1 a {
+  color: inherit;
+  text-decoration: none;
+}
+.page-title h1 a:hover {
+  text-decoration: underline;
 }
 .solved-count {
   display: flex;
   align-items: center;
   gap: 0.9rem;
-  margin-bottom: 1.5rem;
   color: var(--muted);
 }
 .solved-count strong {
@@ -588,6 +623,170 @@ tbody tr:nth-child(even) {
   background: color-mix(in srgb, var(--panel), var(--raised) 40%);
 }
 
+a.plain {
+  text-decoration: none;
+}
+a.plain:hover {
+  text-decoration: underline;
+}
+
+/* Profile */
+.profile-top {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 1rem;
+}
+.big-number {
+  margin: 0 0 1rem;
+  color: var(--muted);
+}
+.big-number strong {
+  font-size: 2.25rem;
+  line-height: 1.1;
+  color: var(--ink);
+}
+.level {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr 3.5rem;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.3rem 0;
+}
+.level progress {
+  width: 100%;
+}
+.level > .muted {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+progress.medium::-webkit-progress-value {
+  background: var(--limit);
+}
+progress.medium::-moz-progress-bar {
+  background: var(--limit);
+}
+progress.hard::-webkit-progress-value {
+  background: var(--bad);
+}
+progress.hard::-moz-progress-bar {
+  background: var(--bad);
+}
+.facts-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  margin: 0;
+  background: var(--line);
+}
+.facts-grid > div {
+  padding: 1.1rem 1.25rem;
+  background: var(--panel);
+}
+.facts-grid dt {
+  color: var(--muted);
+}
+.facts-grid dd {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.activity {
+  margin-top: 1rem;
+  padding: 1.25rem 1.5rem;
+}
+.activity p {
+  margin: 0;
+  color: var(--muted);
+}
+.activity strong {
+  color: var(--ink);
+}
+.calendar-scroll {
+  overflow-x: auto;
+  margin: 0.9rem 0 0.6rem;
+  direction: rtl; /* on small screens, start at the newest weeks */
+}
+.calendar {
+  direction: ltr;
+  display: grid;
+  grid-template-columns: repeat(53, minmax(10px, 1fr));
+  min-width: 46rem;
+}
+.month {
+  grid-row: 1;
+  width: 0; /* a name may be wider than its week */
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.day {
+  aspect-ratio: 1;
+  border: 1.5px solid var(--panel); /* the gap, so that pointing never misses */
+  border-radius: 4px;
+  background: var(--raised);
+}
+.day[data-shade="1"] {
+  background: color-mix(in oklab, var(--accent) 35%, var(--raised));
+}
+.day[data-shade="2"] {
+  background: color-mix(in oklab, var(--accent) 58%, var(--raised));
+}
+.day[data-shade="3"] {
+  background: color-mix(in oklab, var(--accent) 80%, var(--raised));
+}
+.day[data-shade="4"] {
+  background: var(--accent);
+}
+.calendar-key {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.15rem;
+  font-size: 0.85rem;
+}
+.calendar-key .day {
+  width: 14px;
+}
+.calendar-key .day:first-of-type {
+  margin-left: 0.3rem;
+}
+.calendar-key .day:last-of-type {
+  margin-right: 0.3rem;
+}
+.section-title {
+  margin: 2rem 0 1rem;
+  font-size: 1.2rem;
+}
+
+/* One submission */
+.submission-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-bottom: 1.25rem;
+}
+.compile-error {
+  margin: 0;
+  padding: 0.9rem 1.15rem;
+  max-height: 14rem;
+  overflow: auto;
+  color: var(--bad);
+  font: 0.8rem/1.6 var(--mono);
+}
+.compile-error.panel {
+  margin-bottom: 1rem;
+  overflow: auto;
+}
+.workbench .compile-error {
+  flex: none;
+  border-top: 1px solid var(--line);
+}
+.submitted-code {
+  display: flex;
+  flex-direction: column;
+  height: 30rem;
+}
+
 /* Problem page: two panels that fill the window */
 .workbench {
   display: grid;
@@ -637,7 +836,9 @@ tbody tr:nth-child(even) {
   margin: 0.4rem 0 1rem;
   overflow-x: auto;
 }
-.editor {
+.editor,
+.panel > section {
+  /* the section is what the editor component puts around itself */
   flex: 1;
   min-height: 0;
 }
@@ -660,6 +861,9 @@ tbody tr:nth-child(even) {
 }
 
 @media (max-width: 860px) {
+  .profile-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .landing section,
   .landing .hero {
     align-items: flex-start;
@@ -678,6 +882,16 @@ tbody tr:nth-child(even) {
 }
 
 @media (max-width: 480px) {
+  .problem-rows li {
+    grid-template-columns: 1.1rem 1fr auto;
+  }
+  .problem-head {
+    grid-template-columns: 1fr auto;
+  }
+  .acceptance,
+  .problem-head span:nth-child(2) {
+    display: none;
+  }
   .icon-button {
     width: 2.1rem;
   }

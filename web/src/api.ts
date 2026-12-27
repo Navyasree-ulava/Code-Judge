@@ -40,11 +40,17 @@ export type SubmissionSummary = {
   status: "queued" | "running" | "done";
   verdict: string | null;
   runtime_ms: number | null;
+  passed_tests: number | null;
+  total_tests: number | null;
   created_at: string;
 };
 
+export type SampleResult = { verdict: string; output: string; error: string; runtime_ms: number };
+
 export type Submission = SubmissionSummary & {
   source_code: string;
+  samples_only: boolean;
+  sample_results: SampleResult[] | null;
   failed_test: number | null;
   compile_error: string | null;
   finished_at: string | null;
@@ -108,8 +114,8 @@ export const api = {
   languages: (signal?: AbortSignal) => request<Language[]>("/languages", undefined, signal),
   profile: (signal?: AbortSignal) =>
     request<Profile>(`/profile?utc_offset=${-new Date().getTimezoneOffset()}`, undefined, signal),
-  submit: (problem_slug: string, language: string, source_code: string) =>
-    request<{ id: number }>("/submissions", { problem_slug, language, source_code }),
+  submit: (problem_slug: string, language: string, source_code: string, samples_only: boolean) =>
+    request<{ id: number }>("/submissions", { problem_slug, language, source_code, samples_only }),
   submission: (id: number, signal?: AbortSignal) =>
     request<Submission>(`/submissions/${id}`, undefined, signal),
   problemSubmissions: (slug: string, signal?: AbortSignal) =>

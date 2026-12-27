@@ -1,3 +1,5 @@
+import type { SubmissionSummary } from "./api";
+
 const SHORT_HELP: Record<string, string> = {
   Accepted: "Your output matched on every test.",
   "Wrong Answer": "Your output differed from the expected output.",
@@ -19,6 +21,19 @@ function tone(status: string, verdict: string | null) {
 }
 
 const MARKS = { waiting: "", good: "✓", limit: "!", bad: "✕", neutral: "?" };
+
+/** "6 / 10 tests passed". Judging stops at the first failure, so later tests are not counted. */
+export function Score({ of, what = "tests" }: { of: SubmissionSummary; what?: string }) {
+  if (of.passed_tests === null || of.total_tests === null) return null;
+  return (
+    <span className={`score ${tone(of.status, of.verdict)}`}>
+      <strong>
+        {of.passed_tests} / {of.total_tests}
+      </strong>{" "}
+      {what} passed
+    </span>
+  );
+}
 
 /** A small tile and the verdict's name, both in the verdict's colour. */
 export function VerdictBadge({ status, verdict }: { status: string; verdict: string | null }) {

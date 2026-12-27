@@ -9,7 +9,8 @@ import { LazyEditor } from "../LazyEditor";
 import { Difficulty } from "../ProblemTable";
 import { SubmissionTable } from "../SubmissionTable";
 import { useLoad } from "../useLoad";
-import { VerdictBadge, verdictHelp } from "../verdict";
+import { SampleResults } from "../SampleResults";
+import { Score, VerdictBadge, verdictHelp } from "../verdict";
 
 const POLL_MS = 700;
 
@@ -33,6 +34,7 @@ function ProblemView({ slug }: { slug: string }) {
     : "";
   const [submissionId, setSubmissionId] = useState<number | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
+  const [samplesOnly, setSamplesOnly] = useState(false); // what the last click asked for
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"description" | "submissions">("description");
 
@@ -65,14 +67,15 @@ function ProblemView({ slug }: { slug: string }) {
     };
   }, [submissionId]);
 
-  async function submit() {
+  async function send(onlySamples: boolean) {
     if (!language) return;
     if (!loggedIn) return navigate("/login", { state: { from: `/problems/${slug}` } });
     setError("");
+    setSamplesOnly(onlySamples);
     setSubmission(null);
     setSubmissionId(null);
     try {
-      setSubmissionId((await api.submit(slug, language.id, code)).id);
+      setSubmissionId((await api.submit(slug, language.id, code, onlySamples)).id);
     } catch (reason) {
       if ((reason as ApiError).status === 401) logOut();
       setError((reason as ApiError).message);
@@ -145,23 +148,46 @@ function ProblemView({ slug }: { slug: string }) {
         {submission?.compile_error && (
           <pre className="compile-error">{submission.compile_error}</pre>
         )}
+        {submission?.sample_results && submission.sample_results.length > 0 && (
+          <SampleResults
+            key={submission.id}
+            samples={problem.samples}
+            results={submission.sample_results}
+          />
+        )}
         <div className="submit-bar">
           <div role="status" className="result">
             {submissionId !== null && (
               <VerdictBadge status={submission?.status ?? "queued"} verdict={verdict} />
             )}
+            {submission && <Score of={submission} what={samplesOnly ? "examples" : "tests"} />}
             {verdict && (
               <span className="muted">
-                {submission?.failed_test && `Stopped at test ${submission.failed_test}. `}
-                {verdictHelp(verdict)}
-                {verdict === "Accepted" && ` Runtime ${submission?.runtime_ms} ms.`}
+                {!samplesOnly &&
+                  submission?.failed_test &&
+                  `Stopped at test ${submission.failed_test}. `}
+                {samplesOnly && verdict === "Accepted"
+                  ? "Now submit to run the hidden tests too."
+                  : verdictHelp(verdict)}
+                {!samplesOnly && verdict === "Accepted" && ` Runtime ${submission?.runtime_ms} ms.`}
               </span>
             )}
             {error && <span className="error">{error}</span>}
           </div>
-          <button className="submit" onClick={submit} disabled={judging || !language}>
-            {loggedIn ? (judging ? "Judging…" : "Submit") : "Log in to submit"}
-          </button>
+          <div className="submit-buttons">
+            {loggedIn && (
+              <button onClick={() => send(true)} disabled={judging || !language}>
+                {judging && samplesOnly ? "Running…" : "Compile & Run"}
+              </button>
+            )}
+            <button className="submit" onClick={() => send(false)} disabled={judging || !language}>
+              {!loggedIn
+                ? "Log in to run or submit"
+                : judging && !samplesOnly
+                  ? "Judging…"
+                  : "Submit"}
+            </button>
+          </div>
         </div>
       </section>
     </main>

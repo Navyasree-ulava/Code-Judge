@@ -21,14 +21,18 @@ test("a new user can register, solve a problem and see the verdict", async ({ pa
 
   await page.getByRole("link", { name: "Reverse a String" }).click();
   await expect(page.getByRole("heading", { name: "Reverse a String" })).toHaveCount(1);
+  // Trying the examples shows the output, and is not a submission.
   await writeCode(page, "print('hello')");
+  await page.getByRole("button", { name: "Compile & Run" }).click();
+  await expect(page.getByRole("status")).toContainText("0 / 1 examples passed");
+  await expect(page.getByRole("group", { name: "Example results" })).toContainText("hello");
   await page.getByRole("button", { name: "Submit" }).click();
   await expect(page.getByRole("status")).toContainText("Wrong Answer");
-  await expect(page.getByRole("status")).toContainText("Stopped at test 1");
+  await expect(page.getByRole("status")).toContainText("0 / 3 tests passed");
 
   await writeCode(page, "print(input()[::-1])");
   await page.getByRole("button", { name: "Submit" }).click();
-  await expect(page.getByRole("status")).toContainText("Accepted");
+  await expect(page.getByRole("status")).toContainText("3 / 3 tests passed");
 
   await page.getByRole("button", { name: "Submissions" }).click(); // the tab beside the code
   await expect(page.locator("tbody tr")).toHaveCount(2);
@@ -45,7 +49,7 @@ test("a new user can register, solve a problem and see the verdict", async ({ pa
 test("logging in to submit keeps the code and returns to the problem", async ({ page }) => {
   await page.goto("/problems/sum");
   await writeCode(page, "print('my draft')");
-  await page.getByRole("button", { name: "Log in to submit" }).click();
+  await page.getByRole("button", { name: "Log in to run or submit" }).click();
   await page.getByRole("button", { name: "Create an account" }).click();
   await register(page);
   await expect(page).toHaveURL(/\/problems\/sum$/);

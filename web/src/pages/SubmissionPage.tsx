@@ -4,7 +4,7 @@ import { saveDraft } from "../drafts";
 import { useLanguages } from "../languages";
 import { LazyEditor } from "../LazyEditor";
 import { useLoad } from "../useLoad";
-import { VerdictBadge, verdictHelp } from "../verdict";
+import { Score, VerdictBadge, verdictHelp } from "../verdict";
 
 export function SubmissionPage() {
   const { id = "" } = useParams();
@@ -38,6 +38,7 @@ export function SubmissionPage() {
       </div>
       <div className="submission-result">
         <VerdictBadge status={submission.status} verdict={submission.verdict} />
+        <Score of={submission} />
         <span className="muted">
           {submission.failed_test && `Stopped at test ${submission.failed_test}. `}
           {submission.verdict && verdictHelp(submission.verdict)}

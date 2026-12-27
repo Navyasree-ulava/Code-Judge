@@ -875,8 +875,81 @@ progress.hard::-moz-progress-bar {
   padding: 0.7rem 0.9rem;
   border-top: 1px solid var(--line);
 }
-.submit-bar button {
+.submit-buttons {
+  display: flex;
   flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.score {
+  padding: 0.1rem 0.7rem;
+  border-radius: 99px;
+  background: var(--raised);
+  white-space: nowrap;
+  font-size: 0.9rem;
+}
+.score strong {
+  color: var(--good);
+}
+.score:is(.bad, .limit) strong {
+  color: var(--bad);
+}
+.sample-results {
+  flex: none;
+  max-height: 45%;
+  overflow: auto;
+  padding: 0.8rem 0.9rem;
+  border-top: 1px solid var(--line);
+}
+.cases {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.5rem;
+}
+.cases button {
+  background: none;
+  color: var(--muted);
+  padding: 0.35rem 0.8rem;
+}
+.cases button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+}
+.cases .good span:first-child {
+  color: var(--good);
+}
+.cases .bad span:first-child {
+  color: var(--bad);
+}
+.sample-results dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  margin: 0.7rem 0 0;
+}
+.sample-results dl > div {
+  min-width: 0;
+}
+.sample-results dl > div:nth-child(4) {
+  grid-column: 1 / -1;
+}
+.sample-results dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.sample-results dd {
+  margin: 0.25rem 0 0;
+}
+.sample-results pre {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  max-height: 10rem;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--raised);
+  font: 0.8rem/1.6 var(--mono);
 }
 .result {
   display: flex;
@@ -907,6 +980,13 @@ progress.hard::-moz-progress-bar {
 }
 
 @media (max-width: 480px) {
+  .submit-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .submit-buttons button {
+    flex: 1;
+  }
   .problem-rows li {
     grid-template-columns: 1.1rem 1fr auto;
   }

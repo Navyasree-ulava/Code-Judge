@@ -1,9 +1,8 @@
-"""Run one untrusted Python file inside a fresh, locked-down Docker container."""
+"""Run one untrusted file inside a fresh, locked-down Docker container."""
 
 import json
 import math
 import subprocess
-import tempfile
 import threading
 import time
 import uuid
@@ -11,7 +10,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-IMAGE = "python:3.12-slim"
+from languages import LANGUAGES, Step
+
+PYTHON = LANGUAGES["python"].run
 LABEL = "code-judge"
 KILLED = 137  # exit code of a program that was force-killed
 NEVER_STARTED = "0001-01-01T00:00:00Z"  # Docker's placeholder for "no start time"
@@ -41,6 +42,7 @@ class RunResult:
     clock_ran_out: bool  # timed out by the clock, not by computing too much
     oom_killed: bool
     output_exceeded: bool
+    raw_stdout: bytes = b""  # for output that is not text, such as a compiled program
 
 
 class OutputCollector:
@@ -61,7 +63,9 @@ class OutputCollector:
             # Past the limit we keep reading but throw the data away.
 
 
-def create_command(name: str, solution: Path, time_limit: float, memory_mb: int) -> list[str]:
+def create_command(
+    name: str, file: Path, time_limit: float, memory_mb: int, step: Step
+) -> list[str]:
     return [
         "create",
         "--name", name,
@@ -80,29 +84,31 @@ def create_command(name: str, solution: Path, time_limit: float, memory_mb: int)
         "--network", "none",
         "--ipc", "none",  # removes /dev/shm, which would be writable
         "--read-only",
-        "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m",
-        "--mount", f"type=bind,source={solution},target=/sandbox/solution.py,readonly",
+        "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={step.tmp_mb}m",
+        "--mount", f"type=bind,source={file},target=/sandbox/{step.file},readonly",
         # Privileges: what it is allowed to do
         "--user", "65534:65534",  # the powerless "nobody" user
         "--cap-drop", "ALL",
         "--security-opt", "no-new-privileges",
-        IMAGE,
-        "python", "/sandbox/solution.py",
+        step.image,
+        *step.command,
     ]
 
 
 def run_in_sandbox(
-    solution: Path,
+    file: Path,
     stdin: str,
     time_limit: float = TIME_LIMIT_SECONDS,
     memory_mb: int = MEMORY_LIMIT_MB,
+    step: Step = PYTHON,
+    output_limit: int = OUTPUT_LIMIT_BYTES,
 ) -> RunResult:
-    """Run the solution once and report what happened."""
-    solution = solution.resolve(strict=True)
+    """Run the file once and report what happened."""
+    file = file.resolve(strict=True)
     name = f"{LABEL}-{uuid.uuid4().hex}"
     process = None
     try:
-        created = docker(*create_command(name, solution, time_limit, memory_mb))
+        created = docker(*create_command(name, file, time_limit, memory_mb, step))
         if created.returncode != 0:
             raise SandboxError(f"container was not created: {error_text(created)}")
 
@@ -113,7 +119,7 @@ def run_in_sandbox(
             stderr=subprocess.PIPE,
         )
         # Threads, because each of these can block while we watch the clock.
-        output = OutputCollector(OUTPUT_LIMIT_BYTES)
+        output = OutputCollector(output_limit)
         stdout, stderr = bytearray(), bytearray()
         readers = [
             threading.Thread(target=output.read, args=(process.stdout, stdout), daemon=True),
@@ -156,23 +162,13 @@ def run_in_sandbox(
             clock_ran_out=clock_ran_out,
             oom_killed=state["OOMKilled"],
             output_exceeded=output.exceeded.is_set(),
+            raw_stdout=bytes(stdout),
         )
     finally:
         # Runs even if something above raised an error.
         if process is not None and process.poll() is None:
             process.kill()
         remove_container(name)
-
-
-def warm_up() -> None:
-    """Run a tiny program, so Docker and Python are already loaded from disk.
-
-    Otherwise the first user after a restart pays for that with their time limit.
-    """
-    with tempfile.TemporaryDirectory() as folder:
-        solution = Path(folder) / "solution.py"
-        solution.write_text("print('ready')")
-        run_in_sandbox(solution, "", time_limit=STARTUP_LIMIT_SECONDS)
 
 
 def watch(name: str, process, output: OutputCollector, clock_limit: float) -> bool:

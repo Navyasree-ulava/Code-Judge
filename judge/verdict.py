@@ -1,10 +1,13 @@
 """Run a solution against a problem's tests and decide the verdict."""
 
+import logging
+import tempfile
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
 from judge.compare import outputs_match
+from judge.compiler import CompilationError, compile_solution
 from judge.sandbox import (
     MEMORY_LIMIT_MB,
     TIME_LIMIT_SECONDS,
@@ -12,6 +15,9 @@ from judge.sandbox import (
     SandboxError,
     run_in_sandbox,
 )
+from languages import LANGUAGES, Language, Step
+
+logger = logging.getLogger("judge")
 
 
 class Verdict(str, Enum):
@@ -21,6 +27,7 @@ class Verdict(str, Enum):
     MEMORY_LIMIT = "Memory Limit Exceeded"
     OUTPUT_LIMIT = "Output Limit Exceeded"
     RUNTIME_ERROR = "Runtime Error"
+    COMPILATION_ERROR = "Compilation Error"
     SYSTEM_ERROR = "System Error"
 
 
@@ -37,7 +44,7 @@ class Judgement:
     verdict: Verdict
     failed_test: int | None = None  # counting from 1
     runtime_ms: int = 0  # the slowest test
-    detail: str = ""
+    detail: str = ""  # for us, except the compiler's message, which users see
 
 
 def load_tests(problem: Path) -> list[TestCase]:
@@ -74,15 +81,33 @@ def judge(
     tests: list[TestCase],
     time_limit: float = TIME_LIMIT_SECONDS,
     memory_mb: int = MEMORY_LIMIT_MB,
+    language: Language = LANGUAGES["python"],
+) -> Judgement:
+    """Compile the solution if its language needs that, then run the tests."""
+    if language.compile is None:
+        return run_tests(solution, tests, time_limit, memory_mb, language.run)
+    with tempfile.TemporaryDirectory() as folder:
+        program = Path(folder) / "program"
+        try:
+            compile_solution(solution, language.compile, program)  # once, not per test
+        except CompilationError as error:
+            return Judgement(Verdict.COMPILATION_ERROR, detail=str(error))
+        except SandboxError as error:
+            return Judgement(Verdict.SYSTEM_ERROR, detail=str(error))
+        return run_tests(program, tests, time_limit, memory_mb, language.run)
+
+
+def run_tests(
+    program: Path, tests: list[TestCase], time_limit: float, memory_mb: int, step: Step
 ) -> Judgement:
     slowest = 0
     for number, test in enumerate(tests, start=1):
         try:
-            result = run_in_sandbox(solution, test.input, time_limit, memory_mb)
+            result = run_in_sandbox(program, test.input, time_limit, memory_mb, step)
             if result.clock_ran_out:
                 # It hardly computed, so the program is sleeping or our machine is
                 # slow. A second run tells which: a sleeping program fails again.
-                result = run_in_sandbox(solution, test.input, time_limit, memory_mb)
+                result = run_in_sandbox(program, test.input, time_limit, memory_mb, step)
         except SandboxError as error:
             return Judgement(Verdict.SYSTEM_ERROR, number, slowest, str(error))
         slowest = max(slowest, result.runtime_ms)
@@ -90,3 +115,17 @@ def judge(
         if verdict != Verdict.ACCEPTED:
             return Judgement(verdict, number, slowest, result.stderr)
     return Judgement(Verdict.ACCEPTED, None, slowest)
+
+
+def warm_up() -> None:
+    """Judge an empty program in every language, so Docker has them in memory.
+
+    Otherwise the first user after a restart pays for that with their time limit.
+    """
+    for name, language in LANGUAGES.items():
+        with tempfile.TemporaryDirectory() as folder:
+            solution = Path(folder) / "solution"
+            solution.write_text(language.starter)
+            result = judge(solution, [TestCase("", "")], language=language)
+        if result.verdict != Verdict.ACCEPTED:
+            logger.error("%s is not working: %s %s", name, result.verdict.value, result.detail)

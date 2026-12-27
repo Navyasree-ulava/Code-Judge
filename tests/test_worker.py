@@ -15,6 +15,7 @@ from api import queue
 from api.models import Problem, Submission, User
 from judge import sandbox
 from judge.verdict import Judgement, Verdict
+from languages import LANGUAGES
 from worker import main as worker
 
 ACCEPTED = Judgement(Verdict.ACCEPTED, None, 5)
@@ -67,14 +68,24 @@ def test_real_submission_gets_its_verdict(sessions, redis, no_containers_left_be
 def test_problem_limits_reach_the_judge(sessions, redis, monkeypatch):
     seen = []
 
-    def spy(solution, tests, time_limit, memory_mb):
-        seen.append((len(tests), time_limit, memory_mb))
+    def spy(solution, tests, time_limit, memory_mb, language):
+        seen.append((len(tests), time_limit, memory_mb, language.name))
         return ACCEPTED
 
     monkeypatch.setattr(worker, "judge", spy)
     queue.enqueue(redis, add_submission(sessions))
     worker.work_once(redis, "a")
-    assert seen == [(3, 2.0, 256)]
+    assert seen == [(3, 2.0, 256, "Python 3")]
+
+
+def test_only_compiler_messages_are_saved(sessions, redis, monkeypatch):
+    """A program can print hidden test inputs to stderr, so that must not be shown."""
+    for verdict, saved in [(Verdict.COMPILATION_ERROR, "text"), (Verdict.RUNTIME_ERROR, None)]:
+        monkeypatch.setattr(worker, "judge", lambda *_: Judgement(verdict, detail="text"))
+        submission_id = add_submission(sessions)
+        queue.enqueue(redis, submission_id)
+        worker.work_once(redis, "a")
+        assert load(sessions, submission_id).compile_error == saved
 
 
 def test_two_workers_share_the_load(sessions, redis, monkeypatch):
@@ -116,7 +127,7 @@ def test_killed_worker_is_replaced(sessions, redis, monkeypatch, no_containers_l
         stderr=subprocess.DEVNULL,
     )
     try:
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 60  # it warms up every language first
         while load(sessions, submission_id).status != "running":
             assert time.monotonic() < deadline, "the worker never started the job"
             time.sleep(0.05)
@@ -222,7 +233,7 @@ def test_only_old_containers_are_cleaned_up(no_containers_left_behind, monkeypat
     name = f"{sandbox.LABEL}-old"
     subprocess.run(
         ["docker", "create", "--name", name, "--label", f"{sandbox.LABEL}={int(time.time())}",
-         sandbox.IMAGE], check=True, capture_output=True,
+         LANGUAGES["python"].run.image], check=True, capture_output=True,
     )
     exists = lambda: subprocess.run(  # noqa: E731
         ["docker", "inspect", name], capture_output=True).returncode == 0

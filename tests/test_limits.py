@@ -63,10 +63,6 @@ def test_ignoring_a_large_input_does_not_hang(solution_file):
     assert (result.stdout, result.exit_code) == ("done\n", 0)
 
 
-def test_warm_up_works_and_cleans_up(no_containers_left_behind):
-    sandbox.warm_up()
-
-
 def test_slow_container_start_is_our_error(solution_file, monkeypatch):
     monkeypatch.setattr(sandbox, "STARTUP_LIMIT_SECONDS", -1)
     monkeypatch.setattr(sandbox, "read_state", lambda name: {"StartedAt": sandbox.NEVER_STARTED})

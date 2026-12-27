@@ -19,8 +19,9 @@ from sqlalchemy import and_, or_, select, update
 from api import queue
 from api.database import SessionLocal
 from api.models import Submission
-from judge.sandbox import SandboxError, remove_stale_containers, warm_up
-from judge.verdict import Judgement, TestCase, Verdict, judge
+from judge.sandbox import remove_stale_containers
+from judge.verdict import Judgement, TestCase, Verdict, judge, warm_up
+from languages import LANGUAGES
 
 WAIT_FOR_WORK_MS = 2_000
 ABANDONED_AFTER_MS = 30_000  # a silent worker is presumed dead after this
@@ -47,15 +48,16 @@ def judge_submission(submission_id: int) -> bool:
         submission.status = "running"
         attempts = submission.attempts
         source_code = submission.source_code
+        language = LANGUAGES[submission.language]
         problem = submission.problem
         time_limit, memory_mb = problem.time_limit_ms / 1000, problem.memory_limit_mb
         tests = [TestCase(test.input, test.expected_output) for test in problem.test_cases]
         session.commit()
 
     with tempfile.TemporaryDirectory() as folder:
-        solution = Path(folder) / "solution.py"
+        solution = Path(folder) / "solution"
         solution.write_bytes(source_code.encode())
-        result = judge(solution, tests, time_limit, memory_mb)
+        result = judge(solution, tests, time_limit, memory_mb, language)
 
     if result.verdict == Verdict.SYSTEM_ERROR:
         logger.error("submission %s attempt %s: %s", submission_id, attempts, result.detail)
@@ -76,6 +78,11 @@ def save_verdict(submission_id: int, result: Judgement) -> bool:
                 verdict=result.verdict.value,
                 failed_test=result.failed_test,
                 runtime_ms=result.runtime_ms,
+                # Never save other details: a program could print hidden test
+                # inputs to stderr, and its author would read them there.
+                compile_error=(
+                    result.detail if result.verdict == Verdict.COMPILATION_ERROR else None
+                ),
                 finished_at=datetime.now(timezone.utc),
             )
         )
@@ -153,10 +160,7 @@ def main() -> None:
     for name in (signal.SIGINT, signal.SIGTERM):  # Ctrl+C, or a normal stop request
         signal.signal(name, lambda *_: stopping.set())
 
-    try:
-        warm_up()
-    except SandboxError:
-        logger.exception("warm-up failed, starting anyway")
+    warm_up()
     logger.info("worker %s started", worker)
     next_cleanup = 0.0
     while not stopping.is_set():

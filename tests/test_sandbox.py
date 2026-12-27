@@ -1,11 +1,13 @@
 """These tests start real containers, so Docker must be running."""
 
 import json
+from dataclasses import replace
 
 import pytest
 
 from judge import sandbox
 from judge.sandbox import SandboxError, run_in_sandbox
+from languages import LANGUAGES
 
 # Runs inside the container and reports what it can see and do.
 PROBE = r"""
@@ -78,7 +80,7 @@ def test_every_protection_is_active(solution_file):
     }
 
 
-def test_docker_failure_is_our_error(solution_file, monkeypatch):
-    monkeypatch.setattr(sandbox, "IMAGE", "code-judge-no-such-image")
+def test_docker_failure_is_our_error(solution_file):
+    step = replace(LANGUAGES["python"].run, image="code-judge-no-such-image")
     with pytest.raises(SandboxError):
-        run_in_sandbox(solution_file("print(1)"), "")
+        run_in_sandbox(solution_file("print(1)"), "", step=step)

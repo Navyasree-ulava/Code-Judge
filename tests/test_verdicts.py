@@ -2,13 +2,15 @@
 
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from judge import sandbox, verdict as verdict_module
+from judge import verdict as verdict_module
 from judge.sandbox import RunResult
 from judge.verdict import TestCase, Verdict, decide, judge, load_tests
+from languages import LANGUAGES
 
 ROOT = Path(__file__).parent.parent
 SUM = ROOT / "problems" / "sum"
@@ -55,9 +57,10 @@ def test_only_clock_timeouts_get_a_second_run(monkeypatch, runs, verdict):
     assert next(results, None) is None  # every planned run was used
 
 
-def test_docker_failure_is_system_error(solution_file, monkeypatch):
-    monkeypatch.setattr(sandbox, "IMAGE", "code-judge-no-such-image")
-    result = judge(solution_file(CORRECT), load_tests(SUM))
+def test_docker_failure_is_system_error(solution_file):
+    step = replace(LANGUAGES["python"].run, image="code-judge-no-such-image")
+    language = replace(LANGUAGES["python"], run=step)
+    result = judge(solution_file(CORRECT), load_tests(SUM), language=language)
     assert result.verdict == Verdict.SYSTEM_ERROR
 
 

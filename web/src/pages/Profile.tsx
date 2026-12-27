@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api, type ActiveDay } from "../api";
 import { useAuth } from "../auth";
@@ -94,7 +94,7 @@ const shade = (n: number) => (n === 0 ? 0 : n < 3 ? 1 : n < 6 ? 2 : n < 10 ? 3 :
 
 /** A year of days, one column per week. Darker or brighter means more submissions. */
 function Activity({ days, today }: { days: ActiveDay[]; today: string }) {
-  const [pointed, setPointed] = useState<string | null>(null);
+  const [pointed, setPointed] = useState<{ day: string; x: number; y: number } | null>(null);
   const counts = new Map(days.map((day) => [day.day, day.submissions]));
   const last = Date.parse(today);
   const sunday = last - new Date(last).getUTCDay() * DAY;
@@ -110,22 +110,20 @@ function Activity({ days, today }: { days: ActiveDay[]; today: string }) {
   const shown = cells.filter((cell) => counts.has(cell));
   const sum = shown.reduce((total, cell) => total + counts.get(cell)!, 0);
 
+  // The tip sits still on the screen, so it must go when the page moves.
+  useEffect(() => {
+    const hide = () => setPointed(null);
+    window.addEventListener("scroll", hide, { passive: true });
+    return () => window.removeEventListener("scroll", hide);
+  }, []);
+
   return (
     <section className="panel activity" aria-label="Activity">
       <p>
-        {pointed ? (
-          <>
-            <strong>{count(counts.get(pointed) ?? 0)}</strong> on{" "}
-            {new Date(pointed).toLocaleDateString(undefined, { ...UTC, dateStyle: "long" })}
-          </>
-        ) : (
-          <>
-            <strong>{count(sum)}</strong> in the last year, on {shown.length}{" "}
-            {shown.length === 1 ? "day" : "days"}
-          </>
-        )}
+        <strong>{count(sum)}</strong> in the last year, on {shown.length}{" "}
+        {shown.length === 1 ? "day" : "days"}
       </p>
-      <div className="calendar-scroll">
+      <div className="calendar-scroll" onScroll={() => setPointed(null)}>
         <div className="calendar" aria-hidden="true" onPointerLeave={() => setPointed(null)}>
           {months.map((month, week) => (
             <span key={week} className="month" style={{ gridColumn: week + 1 }}>
@@ -138,11 +136,27 @@ function Activity({ days, today }: { days: ActiveDay[]; today: string }) {
               className="day"
               data-shade={shade(counts.get(cell) ?? 0)}
               style={{ gridColumn: Math.floor(index / 7) + 1, gridRow: (index % 7) + 2 }}
-              onPointerEnter={() => setPointed(cell)}
+              onPointerEnter={(event) => {
+                const box = event.currentTarget.getBoundingClientRect();
+                setPointed({ day: cell, x: box.left + box.width / 2, y: box.top });
+              }}
             />
           ))}
         </div>
       </div>
+      {pointed && (
+        <div
+          className="calendar-tip"
+          // Stay on the screen when pointing at the first or last weeks.
+          style={{
+            left: Math.min(Math.max(pointed.x, 125), document.documentElement.clientWidth - 125),
+            top: pointed.y,
+          }}
+        >
+          <strong>{count(counts.get(pointed.day) ?? 0)}</strong> on{" "}
+          {new Date(pointed.day).toLocaleDateString(undefined, { ...UTC, dateStyle: "medium" })}
+        </div>
+      )}
       <p className="calendar-key" aria-hidden="true">
         Less
         {[0, 1, 2, 3, 4].map((level) => (

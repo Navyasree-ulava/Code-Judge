@@ -111,6 +111,8 @@ test("C++ mistakes are explained, and solving earns points", async ({ page }) =>
   await page.getByRole("link", { name: "Profile" }).click();
   await expect(page.getByText("2 submissions")).toBeVisible();
   await expect(page.locator(".facts-grid")).toContainText("Points10");
+  await page.locator(".calendar .day").last().hover();
+  await expect(page.locator(".calendar-tip")).toContainText("2 submissions on");
   await page.getByRole("link", { name: "Accepted" }).click();
   await expect(page.getByRole("heading", { name: "Sum" })).toBeVisible();
   await expect(page.locator(".view-lines")).toContainText("std::cin");

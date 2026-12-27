@@ -19,7 +19,7 @@ function Header() {
     <header className="site-header">
       <Link to="/" className="brand">
         <img src="/icon.svg" alt="" width="26" height="26" />
-        Code Judge
+        <span>Code Judge</span>
       </Link>
       <nav aria-label="Main">
         <NavLink to="/problems">Problems</NavLink>

@@ -418,8 +418,10 @@ th {
     font-size: 0.95rem;
     white-space: nowrap;
   }
-  .brand {
-    gap: 0.4rem;
+  .brand span {
+    /* only the logo is visible, but screen readers still say the name */
+    position: absolute;
+    clip-path: inset(50%);
   }
 }
 

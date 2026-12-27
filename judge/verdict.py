@@ -79,6 +79,10 @@ def judge(
     for number, test in enumerate(tests, start=1):
         try:
             result = run_in_sandbox(solution, test.input, time_limit, memory_mb)
+            if result.clock_ran_out:
+                # It hardly computed, so the program is sleeping or our machine is
+                # slow. A second run tells which: a sleeping program fails again.
+                result = run_in_sandbox(solution, test.input, time_limit, memory_mb)
         except SandboxError as error:
             return Judgement(Verdict.SYSTEM_ERROR, number, slowest, str(error))
         slowest = max(slowest, result.runtime_ms)

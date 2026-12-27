@@ -19,7 +19,7 @@ from sqlalchemy import and_, or_, select, update
 from api import queue
 from api.database import SessionLocal
 from api.models import Submission
-from judge.sandbox import remove_stale_containers
+from judge.sandbox import SandboxError, remove_stale_containers, warm_up
 from judge.verdict import Judgement, TestCase, Verdict, judge
 
 WAIT_FOR_WORK_MS = 2_000
@@ -153,6 +153,10 @@ def main() -> None:
     for name in (signal.SIGINT, signal.SIGTERM):  # Ctrl+C, or a normal stop request
         signal.signal(name, lambda *_: stopping.set())
 
+    try:
+        warm_up()
+    except SandboxError:
+        logger.exception("warm-up failed, starting anyway")
     logger.info("worker %s started", worker)
     next_cleanup = 0.0
     while not stopping.is_set():

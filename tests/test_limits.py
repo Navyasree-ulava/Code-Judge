@@ -17,6 +17,7 @@ def test_infinite_loop_is_stopped(solution_file):
 def test_sleeping_forever_is_stopped(solution_file):
     result = run_in_sandbox(solution_file("import time; time.sleep(60)"), "", time_limit=1)
     assert decide(result, "") == Verdict.TIME_LIMIT
+    assert result.clock_ran_out
     assert result.runtime_ms >= 3000
 
 
@@ -60,6 +61,10 @@ def test_output_limit_is_exact(solution_file, extra, exceeded):
 def test_ignoring_a_large_input_does_not_hang(solution_file):
     result = run_in_sandbox(solution_file("print('done')"), "x" * 5_000_000)
     assert (result.stdout, result.exit_code) == ("done\n", 0)
+
+
+def test_warm_up_works_and_cleans_up(no_containers_left_behind):
+    sandbox.warm_up()
 
 
 def test_slow_container_start_is_our_error(solution_file, monkeypatch):

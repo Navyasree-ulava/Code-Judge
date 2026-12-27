@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from judge import sandbox
+from judge import sandbox, verdict as verdict_module
 from judge.sandbox import RunResult
-from judge.verdict import Verdict, decide, judge, load_tests
+from judge.verdict import TestCase, Verdict, decide, judge, load_tests
 
 ROOT = Path(__file__).parent.parent
 SUM = ROOT / "problems" / "sum"
@@ -31,6 +31,30 @@ def test_verdict(solution_file, code, verdict, failed_test):
     assert (result.verdict, result.failed_test) == (verdict, failed_test), result.detail
 
 
+SLOW = dict(stdout="", stderr="", exit_code=137, runtime_ms=12_000,
+            timed_out=True, oom_killed=False, output_exceeded=False)
+QUICK = {**SLOW, "stdout": "5", "exit_code": 0, "runtime_ms": 400, "timed_out": False}
+
+
+@pytest.mark.parametrize(
+    "runs, verdict",
+    [
+        # Our machine was slow once: not the user's fault.
+        ([{**SLOW, "clock_ran_out": True}, {**QUICK, "clock_ran_out": False}], Verdict.ACCEPTED),
+        # Too slow both times: the program really is waiting or sleeping.
+        ([{**SLOW, "clock_ran_out": True}] * 2, Verdict.TIME_LIMIT),
+        # Used up its computing time: no second chance needed.
+        ([{**SLOW, "clock_ran_out": False}], Verdict.TIME_LIMIT),
+    ],
+    ids=["slow-machine", "sleeping", "computing"],
+)
+def test_only_clock_timeouts_get_a_second_run(monkeypatch, runs, verdict):
+    results = iter([RunResult(**run) for run in runs])
+    monkeypatch.setattr(verdict_module, "run_in_sandbox", lambda *_: next(results))
+    assert judge(Path("solution.py"), [TestCase("", "5")]).verdict == verdict
+    assert next(results, None) is None  # every planned run was used
+
+
 def test_docker_failure_is_system_error(solution_file, monkeypatch):
     monkeypatch.setattr(sandbox, "IMAGE", "code-judge-no-such-image")
     result = judge(solution_file(CORRECT), load_tests(SUM))
@@ -49,7 +73,7 @@ def test_docker_failure_is_system_error(solution_file, monkeypatch):
 )
 def test_limits_are_checked_before_exit_code_and_output(changes, verdict):
     normal = dict(stdout="5\n", stderr="", exit_code=0, runtime_ms=1,
-                  timed_out=False, oom_killed=False, output_exceeded=False)
+                  timed_out=False, clock_ran_out=False, oom_killed=False, output_exceeded=False)
     assert decide(RunResult(**{**normal, **changes}), "5\n") == verdict
 
 

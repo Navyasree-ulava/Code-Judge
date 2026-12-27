@@ -3,6 +3,7 @@
 import json
 import math
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -37,6 +38,7 @@ class RunResult:
     exit_code: int
     runtime_ms: int
     timed_out: bool
+    clock_ran_out: bool  # timed out by the clock, not by computing too much
     oom_killed: bool
     output_exceeded: bool
 
@@ -138,15 +140,20 @@ def run_in_sandbox(
             raise SandboxError(f"container did not finish: {state['Status']}")
         runtime = runtime_seconds(state)
         # The CPU limit shows up as a forced kill that is not about memory.
-        out_of_cpu_time = (
-            state["ExitCode"] == KILLED and not state["OOMKilled"] and runtime >= time_limit
+        cpu_ran_out = (
+            state["ExitCode"] == KILLED
+            and not killed_for_time
+            and not state["OOMKilled"]
+            and runtime >= time_limit
         )
+        clock_ran_out = not cpu_ran_out and (killed_for_time or runtime > clock_limit)
         return RunResult(
             stdout=stdout.decode(errors="replace"),
             stderr=stderr.decode(errors="replace"),
             exit_code=state["ExitCode"],
             runtime_ms=round(runtime * 1000),
-            timed_out=killed_for_time or out_of_cpu_time or runtime > clock_limit,
+            timed_out=cpu_ran_out or clock_ran_out,
+            clock_ran_out=clock_ran_out,
             oom_killed=state["OOMKilled"],
             output_exceeded=output.exceeded.is_set(),
         )
@@ -155,6 +162,17 @@ def run_in_sandbox(
         if process is not None and process.poll() is None:
             process.kill()
         remove_container(name)
+
+
+def warm_up() -> None:
+    """Run a tiny program, so Docker and Python are already loaded from disk.
+
+    Otherwise the first user after a restart pays for that with their time limit.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        solution = Path(folder) / "solution.py"
+        solution.write_text("print('ready')")
+        run_in_sandbox(solution, "", time_limit=STARTUP_LIMIT_SECONDS)
 
 
 def watch(name: str, process, output: OutputCollector, clock_limit: float) -> bool:

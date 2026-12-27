@@ -1,0 +1,67 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const newEmail = () => `user-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+
+async function register(page: Page) {
+  await page.getByLabel("Email").fill(newEmail());
+  await page.getByLabel("Password").fill("a good password");
+  await page.getByRole("button", { name: "Create account" }).click();
+}
+
+async function writeCode(page: Page, code: string) {
+  await page.locator(".monaco-editor .view-lines").click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(code);
+}
+
+test("a new user can register, solve a problem and see the verdict", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Create an account" }).first().click();
+  await register(page);
+
+  await page.getByRole("link", { name: "Reverse a String" }).click();
+  await expect(page.getByRole("heading", { name: "Reverse a String" })).toHaveCount(1);
+  await writeCode(page, "print('hello')");
+  await page.getByRole("button", { name: "Submit" }).click();
+  await expect(page.getByRole("status")).toContainText("Wrong Answer");
+  await expect(page.getByRole("status")).toContainText("Stopped at test 1");
+
+  await writeCode(page, "print(input()[::-1])");
+  await page.getByRole("button", { name: "Submit" }).click();
+  await expect(page.getByRole("status")).toContainText("Accepted");
+
+  await page.getByRole("link", { name: "Submissions" }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+  await expect(page.locator("tbody tr").first()).toContainText("Accepted");
+});
+
+test("logging in to submit keeps the code and returns to the problem", async ({ page }) => {
+  await page.goto("/problems/sum");
+  await writeCode(page, "print('my draft')");
+  await page.getByRole("button", { name: "Log in to submit" }).click();
+  await page.getByRole("button", { name: "Create an account" }).click();
+  await register(page);
+  await expect(page).toHaveURL(/\/problems\/sum$/);
+  await expect(page.locator(".view-lines")).toContainText("my draft");
+});
+
+test("submissions need a login, and a wrong password is explained", async ({ page }) => {
+  await page.goto("/submissions");
+  await expect(page).toHaveURL(/\/login$/);
+  await page.getByLabel("Email").fill("nobody@example.com");
+  await page.getByLabel("Password").fill("wrong password");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Wrong email or password");
+});
+
+test("the landing page works with animation turned off", async ({ browser }) => {
+  const page = await browser.newPage({ reducedMotion: "reduce" });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator(".scene canvas")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pause animation" })).toHaveCount(0);
+  expect(errors).toEqual([]);
+  await page.close();
+});

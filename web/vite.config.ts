@@ -5,7 +5,7 @@ import { defineConfig } from "vite";
 // One address for both means no cross-origin (CORS) setup is needed.
 const proxy = {
   "/api": {
-    target: process.env.API_URL ?? "http://127.0.0.1:8000",
+    target: process.env.API_URL ?? "http://127.0.0.1:8010",
     rewrite: (path: string) => path.replace(/^\/api/, ""),
   },
 };

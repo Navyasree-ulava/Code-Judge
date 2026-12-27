@@ -1,6 +1,6 @@
 """Starts everything for local development: python dev.py  (stop with Ctrl+C)
 
-Database, queue, API, one worker and the website. Docker must be running.
+Database, queue, API, one worker and the website. Docker must be running. The first start also builds the C++ compiler image.
 """
 
 import os
@@ -34,12 +34,15 @@ def main() -> None:
     def run(*command: str) -> None:
         subprocess.run(command, cwd=ROOT, env=env, check=True)
 
+    with open(ROOT / "images" / "cpp.Dockerfile") as dockerfile:  # quick after the first time
+        command = ["docker", "build", "--quiet", "--tag", "code-judge-cpp", "-"]
+        subprocess.run(command, stdin=dockerfile, check=True)
     run("docker", "compose", "up", "-d", "--wait")
     run(python, "-m", "alembic", "upgrade", "head")
     run(python, "-m", "api.seed")
 
     processes = [
-        subprocess.Popen([python, "-m", "uvicorn", "api.main:app"], cwd=ROOT, env=env),
+        subprocess.Popen([python, "-m", "uvicorn", "api.main:app", "--port", "8010"], cwd=ROOT, env=env),
         subprocess.Popen([python, "-m", "worker.main"], cwd=ROOT, env=env),
         subprocess.Popen([npm, "run", "dev"], cwd=ROOT / "web"),
     ]
